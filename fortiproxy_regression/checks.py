@@ -52,10 +52,14 @@ def check_bad_category_case(evidence: Evidence) -> None:
 
 
 def check_ssl_interception_case(evidence: Evidence) -> None:
-    """Verify the case-01 evidence against the settings for its node."""
-    case = settings.CASES.get(evidence.case_id)
-    if case is None:
-        raise AssertionError(f"unknown case id in evidence: {evidence.case_id}")
+    """Verify SSL Interception evidence against the Inspection CA for its node."""
+    try:
+        case = settings.case_target(evidence.case_id, evidence.node, evidence.port)
+    except (KeyError, ValueError) as error:
+        raise AssertionError(str(error)) from error
+    expected_issuer = settings.INSPECTION_CA_BY_NODE.get(evidence.node)
+    if expected_issuer is None:
+        raise AssertionError(f"no Inspection CA configured for node {evidence.node!r}")
 
     if case.auth_mode and not evidence.auth_mode:
         raise AssertionError(
@@ -73,9 +77,7 @@ def check_ssl_interception_case(evidence: Evidence) -> None:
             f"case {evidence.case_id} has no final URL: {evidence.format_text()}"
         )
 
-    assert_ssl_interception(
-        evidence, settings.INSPECTION_CA_BY_NODE[case.node]
-    )
+    assert_ssl_interception(evidence, expected_issuer)
 
 
 def check_policyid_case(
