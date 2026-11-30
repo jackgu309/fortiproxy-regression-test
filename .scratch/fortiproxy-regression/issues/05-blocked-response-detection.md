@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Non-authenticated User Proxy SSL Interception tracer bullet
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] A configured set of block-page keywords and block status codes determines whether a response is a Blocked Response.
 - [ ] The `pan.baidu.com` bad-category case passes only when a Blocked Response is observed.
