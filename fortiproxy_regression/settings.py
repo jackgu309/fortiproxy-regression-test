@@ -11,6 +11,9 @@ from .policyid import TimeWindow
 CASE_01_SSL_INTERCEPTION_NON_AUTH = "case-01-ssl-interception-non-auth"
 CASE_02_SSL_INTERCEPTION_AUTH = "case-02-ssl-interception-auth"
 CASE_05_CATEGORY_FILTERING_BAD = "case-05-category-filtering-bad"
+CASE_09_BANNED_FILE_BLOCK = "case-09-banned-file-block"
+CASE_10_BANNED_FILE_EXCEPTION = "case-10-banned-file-exception"
+CASE_11_NOT_BANNED_FILE = "case-11-not-banned-file"
 
 SHGHUIYU01 = "shghuiyu01"
 SHGHUIYU01_PROXY_HOST = "shghuiyu01.test.com.cn"
@@ -18,6 +21,17 @@ USER_PROXY_NON_AUTH_PORT = 9090
 USER_PROXY_AUTH_PORT = 9999
 SSL_INTERCEPTION_TARGET_URL = "https://www.baidu.com"
 BAD_CATEGORY_TARGET_URL = "https://pan.baidu.com"
+BANNED_FILE_EXE_URL = (
+    "https://file.foxitreader.cn/file/Channel/reader/"
+    "foxitxz_GA_NoFinishPage_FoxitInst.exe"
+)
+BANNED_FILE_EXCEPTION_MSI_URL = (
+    "https://demo.passware.com/files/PasswareKitAgent_64bit_Setup.msi"
+)
+FORTIPROXY_DOCUMENTATION_URL = (
+    "https://doc.fortinet.com/document/fortiproxy/7.6.6/"
+    "administration-guide/93302/getting-started"
+)
 
 BLOCKED_RESPONSE_KEYWORDS = (
     "Fortinet",
@@ -133,10 +147,45 @@ BAD_CATEGORY_CASE_05 = CaseTarget(
     target_url=BAD_CATEGORY_TARGET_URL,
 )
 
+BANNED_FILE_EXE_CASE = CaseTarget(
+    case_id=CASE_09_BANNED_FILE_BLOCK,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=BANNED_FILE_EXE_URL,
+)
+
+BANNED_FILE_EXCEPTION_MSI_CASE = CaseTarget(
+    case_id=CASE_10_BANNED_FILE_EXCEPTION,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=BANNED_FILE_EXCEPTION_MSI_URL,
+)
+
+NOT_BANNED_PDF_CASE = CaseTarget(
+    case_id=CASE_11_NOT_BANNED_FILE,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=FORTIPROXY_DOCUMENTATION_URL,
+)
+
+DOWNLOAD_CASE_IDS = frozenset(
+    {
+        CASE_09_BANNED_FILE_BLOCK,
+        CASE_10_BANNED_FILE_EXCEPTION,
+        CASE_11_NOT_BANNED_FILE,
+    }
+)
+
 CASES = {
     SSL_INTERCEPTION_CASE_01.case_id: SSL_INTERCEPTION_CASE_01,
     SSL_INTERCEPTION_CASE_02.case_id: SSL_INTERCEPTION_CASE_02,
     BAD_CATEGORY_CASE_05.case_id: BAD_CATEGORY_CASE_05,
+    BANNED_FILE_EXE_CASE.case_id: BANNED_FILE_EXE_CASE,
+    BANNED_FILE_EXCEPTION_MSI_CASE.case_id: BANNED_FILE_EXCEPTION_MSI_CASE,
+    NOT_BANNED_PDF_CASE.case_id: NOT_BANNED_PDF_CASE,
 }
 
 # Policy IDs recorded in index fortinet_proxy for allowed SSL Interception traffic.

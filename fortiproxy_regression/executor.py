@@ -35,9 +35,11 @@ def execute_case(
         )
 
     if collector is None:
-        from .transport import collect_evidence
+        from .transport import collect_download_evidence, collect_evidence
 
         def collector(target):
+            if target.case_id in settings.DOWNLOAD_CASE_IDS:
+                return collect_download_evidence(target)
             return collect_evidence(
                 target, exchange=exchange, authenticator=authenticator
             )
