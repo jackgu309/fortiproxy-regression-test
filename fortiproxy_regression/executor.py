@@ -25,14 +25,19 @@ def execute_case(
     through the same seam as live execution. ``exchange`` and ``authenticator``
     are the narrow injection points for offline proxy-authentication tests.
     """
-    case = settings.CASES.get(case_id)
-    if case is None:
+    targets = settings.CASE_TARGETS_BY_ID.get(case_id)
+    if not targets:
         raise KeyError(f"unknown case id: {case_id}")
-    if (node, port) != (case.node, case.port):
-        raise ValueError(
-            f"case {case_id} targets ({case.node}, {case.port}), "
-            f"got ({node}, {port})"
+    matches = [target for target in targets if (target.node, target.port) == (node, port)]
+    if not matches:
+        available = ", ".join(
+            f"({target.node}, {target.port})" for target in targets
         )
+        raise ValueError(
+            f"case {case_id} does not target ({node}, {port}); "
+            f"available endpoints: {available}"
+        )
+    case = matches[0]
 
     if collector is None:
         from .transport import collect_evidence
@@ -53,5 +58,9 @@ def execute_case(
     evidence = collector(case)
     evidence.requested_at = requested_at
     evidence.query_marker = marker
-    evidence.expected_issuer = settings.INSPECTION_CA_BY_NODE.get(case.node)
+    evidence.expected_issuer = (
+        None
+        if case_id == settings.CASE_04_SSL_INTERCEPTION_BYPASS
+        else settings.INSPECTION_CA_BY_NODE.get(case.node)
+    )
     return evidence

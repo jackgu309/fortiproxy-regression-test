@@ -23,6 +23,61 @@ def assert_ssl_interception(evidence: Evidence, expected_issuer: str) -> None:
         )
 
 
+def _case_target_for(evidence: Evidence):
+    """Return the case target matching evidence, or None."""
+    for target in settings.CASE_TARGETS_BY_ID.get(evidence.case_id, ()):
+        if (target.node, target.port) == (evidence.node, evidence.port):
+            return target
+    return None
+
+
+def check_ssl_interception_bypass_case(evidence: Evidence) -> None:
+    """Accept only a served chain that contains no Inspection CA."""
+    case = _case_target_for(evidence)
+    if case is None:
+        raise AssertionError(
+            f"unexpected case target in evidence: {evidence.case_id} "
+            f"({evidence.node}, {evidence.port})"
+        )
+    if case.auth_mode and not evidence.auth_mode:
+        raise AssertionError(
+            f"case {evidence.case_id} requires {case.auth_mode} proxy auth, "
+            f"but evidence has no auth_mode: {evidence.format_text()}"
+        )
+    if evidence.error:
+        raise AssertionError(
+            f"bypass case {evidence.case_id} has an error {evidence.error!r}: "
+            f"{evidence.format_text()}"
+        )
+    if evidence.status_code is None or not 200 <= evidence.status_code < 400:
+        raise AssertionError(
+            f"case {evidence.case_id} has no successful HTTP response: "
+            f"{evidence.format_text()}"
+        )
+    if not evidence.final_url:
+        raise AssertionError(
+            f"case {evidence.case_id} has no final URL: {evidence.format_text()}"
+        )
+    if not evidence.certificate_chain_issuers:
+        raise AssertionError(
+            f"case {evidence.case_id} has no served certificate chain: "
+            f"{evidence.format_text()}"
+        )
+
+    inspection_cas = set(settings.INSPECTION_CA_BY_NODE.values())
+    offenders = [
+        issuer
+        for issuer in evidence.certificate_chain_issuers
+        if issuer in inspection_cas
+    ]
+    if offenders:
+        raise AssertionError(
+            f"SSL Interception Bypass on {evidence.node}: Inspection CA(s) "
+            f"{offenders!r} appeared in the served chain. "
+            f"Evidence: {evidence.format_text()}"
+        )
+
+
 def is_blocked_response(evidence: Evidence) -> bool:
     """Return True when evidence carries a configured block-page signal."""
     if evidence.error:

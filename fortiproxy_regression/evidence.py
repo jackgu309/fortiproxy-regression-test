@@ -19,6 +19,7 @@ class Evidence:
     body_excerpt: str = ""
     final_url: str = ""
     certificate_issuer: str | None = None
+    certificate_chain_issuers: tuple[str, ...] = ()
     expected_issuer: str | None = None
     auth_mode: str | None = None
     error: str | None = None
@@ -35,6 +36,7 @@ class Evidence:
             f"headers={self.headers!r} body_excerpt={self.body_excerpt!r} "
             f"final_url={self.final_url!r} "
             f"issuer={self.certificate_issuer!r} "
+            f"chain_issuers={list(self.certificate_chain_issuers)!r} "
             f"expected_issuer={self.expected_issuer!r} error={self.error!r} "
             f"marker={self.query_marker!r} "
             f"requested_at={self.requested_at!r}"

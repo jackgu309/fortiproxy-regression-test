@@ -10,14 +10,38 @@ from .policyid import TimeWindow
 
 CASE_01_SSL_INTERCEPTION_NON_AUTH = "case-01-ssl-interception-non-auth"
 CASE_02_SSL_INTERCEPTION_AUTH = "case-02-ssl-interception-auth"
+CASE_04_SSL_INTERCEPTION_BYPASS = "case-04-ssl-interception-bypass"
 CASE_05_CATEGORY_FILTERING_BAD = "case-05-category-filtering-bad"
 
 SHGHUIYU01 = "shghuiyu01"
+SHGHUIYU02 = "shghuiyu02"
+SHGHUIYU03 = "shghuiyu03"
+SHGHUIYU04 = "shghuiyu04"
+BJVHUIYU01 = "bjvhuiyu01"
+BJVHUIYU02 = "bjvhuiyu02"
+BJVHUIYU03 = "bjvhuiyu03"
+BJVHUIYU04 = "bjvhuiyu04"
+USER_PROXY_NODES = (SHGHUIYU01, SHGHUIYU02, BJVHUIYU01, BJVHUIYU02)
+
 SHGHUIYU01_PROXY_HOST = "shghuiyu01.test.com.cn"
+SHGHUIYU02_PROXY_HOST = "shghuiyu02.test.com.cn"
+BJVHUIYU01_PROXY_HOST = "bjvhuiyu01.test.com.cn"
+BJVHUIYU02_PROXY_HOST = "bjvhuiyu02.test.com.cn"
+USER_PROXY_HOST_BY_NODE = {
+    SHGHUIYU01: SHGHUIYU01_PROXY_HOST,
+    SHGHUIYU02: SHGHUIYU02_PROXY_HOST,
+    BJVHUIYU01: BJVHUIYU01_PROXY_HOST,
+    BJVHUIYU02: BJVHUIYU02_PROXY_HOST,
+}
 USER_PROXY_NON_AUTH_PORT = 9090
 USER_PROXY_AUTH_PORT = 9999
 SSL_INTERCEPTION_TARGET_URL = "https://www.baidu.com"
+SSL_INTERCEPTION_BYPASS_TARGET_URL = (
+    "https://morganstanleychina.sharepoint.cn/sites/howto/SitePages/"
+    "COD%20Migration/Welcome-to-COD.aspx"
+)
 BAD_CATEGORY_TARGET_URL = "https://pan.baidu.com"
+SSL_INTERCEPTION_BYPASS_POLICYID = "272"
 
 BLOCKED_RESPONSE_KEYWORDS = (
     "Fortinet",
@@ -38,6 +62,13 @@ CREDENTIAL_TARGET_ENV = "FORTIPROXY_CREDENTIAL_TARGET"
 
 INSPECTION_CA_BY_NODE = {
     SHGHUIYU01: "Morgan Stanley Prod COD S2 SSL Inspection CA 01",
+    SHGHUIYU02: "Morgan Stanley Prod COD S2 SSL Inspection CA 02",
+    SHGHUIYU03: "Morgan Stanley Prod COD S2 SSL Inspection CA 03",
+    SHGHUIYU04: "Morgan Stanley Prod COD S2 SSL Inspection CA 04",
+    BJVHUIYU01: "Morgan Stanley Prod COD S2 SSL Inspection CA 05",
+    BJVHUIYU02: "Morgan Stanley Prod COD S2 SSL Inspection CA 06",
+    BJVHUIYU03: "Morgan Stanley Prod COD S2 SSL Inspection CA 07",
+    BJVHUIYU04: "Morgan Stanley Prod COD S2 SSL Inspection CA 08",
 }
 
 REQUEST_TIMEOUT_SECONDS = 20
@@ -106,6 +137,7 @@ class CaseTarget:
     port: int
     target_url: str
     auth_mode: str | None = None
+    expected_policyid: str | None = None
 
 
 SSL_INTERCEPTION_CASE_01 = CaseTarget(
@@ -125,6 +157,23 @@ SSL_INTERCEPTION_CASE_02 = CaseTarget(
     auth_mode=AUTH_MODE_NEGOTIATE,
 )
 
+SSL_INTERCEPTION_BYPASS_CASE_04 = tuple(
+    CaseTarget(
+        case_id=CASE_04_SSL_INTERCEPTION_BYPASS,
+        node=node,
+        proxy_host=USER_PROXY_HOST_BY_NODE[node],
+        port=port,
+        target_url=SSL_INTERCEPTION_BYPASS_TARGET_URL,
+        auth_mode=auth_mode,
+        expected_policyid=SSL_INTERCEPTION_BYPASS_POLICYID,
+    )
+    for node in USER_PROXY_NODES
+    for port, auth_mode in (
+        (USER_PROXY_AUTH_PORT, AUTH_MODE_NEGOTIATE),
+        (USER_PROXY_NON_AUTH_PORT, None),
+    )
+)
+
 BAD_CATEGORY_CASE_05 = CaseTarget(
     case_id=CASE_05_CATEGORY_FILTERING_BAD,
     node=SHGHUIYU01,
@@ -133,11 +182,21 @@ BAD_CATEGORY_CASE_05 = CaseTarget(
     target_url=BAD_CATEGORY_TARGET_URL,
 )
 
-CASES = {
-    SSL_INTERCEPTION_CASE_01.case_id: SSL_INTERCEPTION_CASE_01,
-    SSL_INTERCEPTION_CASE_02.case_id: SSL_INTERCEPTION_CASE_02,
-    BAD_CATEGORY_CASE_05.case_id: BAD_CATEGORY_CASE_05,
+CASE_TARGETS_BY_ID = {
+    CASE_01_SSL_INTERCEPTION_NON_AUTH: (SSL_INTERCEPTION_CASE_01,),
+    CASE_02_SSL_INTERCEPTION_AUTH: (SSL_INTERCEPTION_CASE_02,),
+    CASE_04_SSL_INTERCEPTION_BYPASS: SSL_INTERCEPTION_BYPASS_CASE_04,
+    CASE_05_CATEGORY_FILTERING_BAD: (BAD_CATEGORY_CASE_05,),
 }
 
-# Policy IDs recorded in index fortinet_proxy for allowed SSL Interception traffic.
-EXPECTED_POLICYID_BY_CASE = {CASE_01_SSL_INTERCEPTION_NON_AUTH: "29"}
+# Convenience view for single-target callers; matrix-aware code uses
+# CASE_TARGETS_BY_ID so every (node, port) endpoint stays addressable.
+CASES = {
+    case_id: targets[0] for case_id, targets in CASE_TARGETS_BY_ID.items()
+}
+
+# Policy IDs recorded in index fortinet_proxy for allowed traffic.
+EXPECTED_POLICYID_BY_CASE = {
+    CASE_01_SSL_INTERCEPTION_NON_AUTH: "29",
+    CASE_04_SSL_INTERCEPTION_BYPASS: SSL_INTERCEPTION_BYPASS_POLICYID,
+}
