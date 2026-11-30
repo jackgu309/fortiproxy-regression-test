@@ -2,22 +2,33 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import Enum
 
 from .policyid import PolicyIdVerification
+from .settings import AuthMode
+
+class FileType(str, Enum):
+    """Download types recognized from magic bytes only."""
+
+    EXE = "exe"
+    MSI = "msi"
+    PDF = "pdf"
+    UNKNOWN = "unknown"
+
 
 MAGIC_PREFIX_BY_TYPE = {
-    "exe": b"MZ",
-    "msi": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
-    "pdf": b"%PDF-",
+    FileType.EXE.value: b"MZ",
+    FileType.MSI.value: b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
+    FileType.PDF.value: b"%PDF-",
 }
 
 
-def detect_file_type(content: bytes) -> str:
+def detect_file_type(content: bytes) -> FileType:
     """Detect a download type from magic bytes only."""
     for file_type, prefix in MAGIC_PREFIX_BY_TYPE.items():
         if content.startswith(prefix):
-            return file_type
-    return "unknown"
+            return FileType(file_type)
+    return FileType.UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -27,7 +38,7 @@ class DownloadArtifact:
     filename: str
     extension: str
     size: int
-    detected_type: str
+    detected_type: FileType
     content: bytes
     url: str = ""
 
@@ -47,7 +58,8 @@ class Evidence:
     certificate_issuer: str | None = None
     certificate_chain_issuers: tuple[str, ...] = ()
     expected_issuer: str | None = None
-    auth_mode: str | None = None
+    auth_mode: AuthMode | None = None
+    expected_auth_mode: AuthMode | None = None
     error: str | None = None
     query_marker: str | None = None
     requested_at: datetime | None = None
@@ -58,10 +70,13 @@ class Evidence:
 
     def format_text(self) -> str:
         """One-line evidence summary for the terminal and HTML report."""
+        auth_mode = _enum_value(self.auth_mode)
+        expected_auth_mode = _enum_value(self.expected_auth_mode)
         text = (
             f"case={self.case_id} node={self.node} port={self.port} "
             f"target={self.target_url} status={self.status_code} "
-            f"auth_mode={self.auth_mode!r} "
+            f"auth_mode={auth_mode!r} "
+            f"expected_auth_mode={expected_auth_mode!r} "
             f"headers={self.headers!r} body_excerpt={self.body_excerpt!r} "
             f"final_url={self.final_url!r} "
             f"issuer={self.certificate_issuer!r} "
@@ -80,7 +95,7 @@ class Evidence:
                 f"download_filename={self.download.filename!r} "
                 f"download_extension={self.download.extension!r} "
                 f"download_size={self.download.size} "
-                f"download_detected_type={self.download.detected_type!r} "
+                f"download_detected_type={_enum_value(self.download.detected_type)!r} "
                 f"download_url={self.download.url!r}"
             )
         if self.discovered_url:
@@ -88,3 +103,8 @@ class Evidence:
         if self.page_excerpt:
             text += f" page_excerpt={self.page_excerpt!r}"
         return text
+
+
+def _enum_value(value):
+    """Return a readable primitive for enum-valued evidence fields."""
+    return value.value if isinstance(value, Enum) else value

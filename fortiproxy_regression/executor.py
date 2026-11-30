@@ -10,9 +10,9 @@ from .policyid import append_query_marker, make_query_marker
 
 
 def execute_case(
-    case_id: str,
-    node: str,
-    port: int,
+    case_id: str | settings.CaseTarget,
+    node: str | None = None,
+    port: int | None = None,
     *,
     collector: Callable[[settings.CaseTarget], Evidence] | None = None,
     exchange: object | None = None,
@@ -21,29 +21,20 @@ def execute_case(
 ) -> Evidence:
     """Return evidence for ``case_id`` at ``(node, port)``.
 
-    ``collector`` is injectable so offline tests supply fabricated evidence
-    through the same seam as live execution. ``exchange`` and ``authenticator``
-    are the narrow injection points for offline proxy-authentication tests.
+    A :class:`~fortiproxy_regression.settings.CaseTarget` may be supplied in
+    place of the three scalar arguments. ``collector`` is injectable so
+    offline tests supply fabricated evidence through the same seam as live
+    execution. ``exchange`` and ``authenticator`` are the narrow injection
+    points for offline proxy-authentication tests.
     """
-    targets = settings.CASE_TARGETS_BY_ID.get(case_id)
-    if not targets:
-        raise KeyError(f"unknown case id: {case_id}")
-    matches = [target for target in targets if (target.node, target.port) == (node, port)]
-    if not matches:
-        available = ", ".join(
-            f"({target.node}, {target.port})" for target in targets
-        )
-        raise ValueError(
-            f"case {case_id} does not target ({node}, {port}); "
-            f"available endpoints: {available}"
-        )
-    case = matches[0]
+    case = settings.resolve_case_target(case_id, node, port)
+    rule = settings.CASE_RULES_BY_ID[case.case_id]
 
     if collector is None:
         from .transport import collect_download_evidence, collect_evidence
 
         def collector(target):
-            if target.case_id in settings.DOWNLOAD_CASE_IDS:
+            if rule.collector is settings.CollectorKind.DOWNLOAD:
                 return collect_download_evidence(
                     target, exchange=exchange, authenticator=authenticator
                 )
@@ -55,16 +46,17 @@ def execute_case(
         splunk = settings.splunk_settings()
     marker = None
     if splunk.enabled:
-        marker = make_query_marker(splunk.run_id, case_id)
+        marker = make_query_marker(splunk.run_id, case.case_id)
         case = replace(case, target_url=append_query_marker(case.target_url, marker))
 
     requested_at = datetime.now(timezone.utc)
     evidence = collector(case)
     evidence.requested_at = requested_at
     evidence.query_marker = marker
+    evidence.expected_auth_mode = case.auth_mode
     evidence.expected_issuer = (
-        None
-        if case_id == settings.CASE_04_SSL_INTERCEPTION_BYPASS
-        else settings.INSPECTION_CA_BY_NODE.get(case.node)
+        settings.INSPECTION_CA_BY_NODE.get(case.node)
+        if rule.expect_inspection_ca
+        else None
     )
     return evidence
