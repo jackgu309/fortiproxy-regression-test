@@ -11,8 +11,13 @@ from .policyid import TimeWindow
 CASE_01_SSL_INTERCEPTION_NON_AUTH = "case-01-ssl-interception-non-auth"
 CASE_02_SSL_INTERCEPTION_AUTH = "case-02-ssl-interception-auth"
 CASE_04_SSL_INTERCEPTION_BYPASS = "case-04-ssl-interception-bypass"
+CASE_04_CATEGORY_FILTERING_GOOD = "case-04-category-filtering-good"
 CASE_SSL_INTERCEPTION_APP = "case-ssl-interception-app"
 CASE_05_CATEGORY_FILTERING_BAD = "case-05-category-filtering-bad"
+CASE_06_CUSTOMIZED_ALLOWLIST_USER = "case-06-customized-allowlist-user"
+CASE_06_CUSTOMIZED_ALLOWLIST_APP = "case-06-customized-allowlist-app"
+CASE_07_CUSTOMIZED_BLOCKLIST_USER = "case-07-customized-blocklist-user"
+CASE_08_CUSTOMIZED_BLOCKLIST_APP = "case-08-customized-blocklist-app"
 
 SHGHUIYU01 = "shghuiyu01"
 SHGHUIYU02 = "shghuiyu02"
@@ -51,15 +56,26 @@ USER_PROXY_HOST_BY_NODE = {
 
 USER_PROXY_NON_AUTH_PORT = 9090
 USER_PROXY_AUTH_PORT = 9999
+USER_PROXY_PORTS = (USER_PROXY_NON_AUTH_PORT, USER_PROXY_AUTH_PORT)
 APP_PROXY_NON_AUTH_PORT = 8080
 APP_PROXY_AUTH_PORT = 8888
 APP_PROXY_WINHTTP_PORT = 7777
+APP_PROXY_PORTS = (
+    APP_PROXY_NON_AUTH_PORT,
+    APP_PROXY_AUTH_PORT,
+    APP_PROXY_WINHTTP_PORT,
+)
 SSL_INTERCEPTION_TARGET_URL = "https://www.baidu.com"
 SSL_INTERCEPTION_BYPASS_TARGET_URL = (
     "https://morganstanleychina.sharepoint.cn/sites/howto/SitePages/"
     "COD%20Migration/Welcome-to-COD.aspx"
 )
+GOOD_CATEGORY_TARGET_URL = "https://www.baidu.com"
 BAD_CATEGORY_TARGET_URL = "https://pan.baidu.com"
+USER_ALLOWLIST_TARGET_URL = "https://www.real.com"
+APP_ALLOWLIST_TARGET_URL = "https://www.foxitsoftware.cn"
+USER_BLOCKLIST_TARGET_URL = "https://www.zhihu.com"
+APP_BLOCKLIST_TARGET_URL = "https://www.msftconnecttests.com"
 SSL_INTERCEPTION_BYPASS_POLICYID = "272"
 
 BLOCKED_RESPONSE_KEYWORDS = (
@@ -248,13 +264,69 @@ SSL_INTERCEPTION_CASE_TARGETS = {
     )
 }
 
-# Every case's endpoints, including ticket 04's eight bypass endpoints.
+
+def _user_proxy_targets(
+    case_id: str, target_url: str, *, auth_ports=(USER_PROXY_AUTH_PORT,)
+) -> tuple[CaseTarget, ...]:
+    """Expand one case across every User Proxy node and port."""
+    return tuple(
+        CaseTarget(
+            case_id=case_id,
+            node=node,
+            proxy_host=PROXY_HOST_BY_NODE[node],
+            port=port,
+            target_url=target_url,
+            auth_mode=AUTH_MODE_NEGOTIATE if port in auth_ports else None,
+        )
+        for node in USER_PROXY_NODES
+        for port in USER_PROXY_PORTS
+    )
+
+
+def _app_proxy_targets(
+    case_id: str, target_url: str, *, auth_ports=(APP_PROXY_AUTH_PORT,)
+) -> tuple[CaseTarget, ...]:
+    """Expand one case across every App Proxy node and port."""
+    return tuple(
+        CaseTarget(
+            case_id=case_id,
+            node=node,
+            proxy_host=PROXY_HOST_BY_NODE[node],
+            port=port,
+            target_url=target_url,
+            auth_mode=AUTH_MODE_NEGOTIATE if port in auth_ports else None,
+        )
+        for node in APP_PROXY_NODES
+        for port in APP_PROXY_PORTS
+    )
+
+
+BAD_CATEGORY_CASE_05_TARGETS = _user_proxy_targets(
+    CASE_05_CATEGORY_FILTERING_BAD, BAD_CATEGORY_TARGET_URL
+)
+
+# Every case's endpoints: interception, bypass and filtering matrices.
 CASE_TARGETS_BY_ID = {
     CASE_01_SSL_INTERCEPTION_NON_AUTH: SSL_INTERCEPTION_NON_AUTH_TARGETS,
     CASE_02_SSL_INTERCEPTION_AUTH: SSL_INTERCEPTION_AUTH_TARGETS,
     CASE_SSL_INTERCEPTION_APP: SSL_INTERCEPTION_APP_TARGETS,
     CASE_04_SSL_INTERCEPTION_BYPASS: SSL_INTERCEPTION_BYPASS_CASE_04,
-    CASE_05_CATEGORY_FILTERING_BAD: (BAD_CATEGORY_CASE_05,),
+    CASE_04_CATEGORY_FILTERING_GOOD: _user_proxy_targets(
+        CASE_04_CATEGORY_FILTERING_GOOD, GOOD_CATEGORY_TARGET_URL
+    ),
+    CASE_05_CATEGORY_FILTERING_BAD: BAD_CATEGORY_CASE_05_TARGETS,
+    CASE_06_CUSTOMIZED_ALLOWLIST_USER: _user_proxy_targets(
+        CASE_06_CUSTOMIZED_ALLOWLIST_USER, USER_ALLOWLIST_TARGET_URL
+    ),
+    CASE_06_CUSTOMIZED_ALLOWLIST_APP: _app_proxy_targets(
+        CASE_06_CUSTOMIZED_ALLOWLIST_APP, APP_ALLOWLIST_TARGET_URL
+    ),
+    CASE_07_CUSTOMIZED_BLOCKLIST_USER: _user_proxy_targets(
+        CASE_07_CUSTOMIZED_BLOCKLIST_USER, USER_BLOCKLIST_TARGET_URL
+    ),
+    CASE_08_CUSTOMIZED_BLOCKLIST_APP: _app_proxy_targets(
+        CASE_08_CUSTOMIZED_BLOCKLIST_APP, APP_BLOCKLIST_TARGET_URL
+    ),
 }
 
 # Convenience view for single-target callers; matrix-aware code uses
@@ -281,8 +353,13 @@ def case_target(case_id: str, node: str, port: int) -> CaseTarget:
     return matches[0]
 
 
-# Policy IDs recorded in index fortinet_proxy for allowed traffic.
+# Policy IDs recorded in index fortinet_proxy for the regression cases.
 EXPECTED_POLICYID_BY_CASE = {
     CASE_01_SSL_INTERCEPTION_NON_AUTH: "29",
     CASE_04_SSL_INTERCEPTION_BYPASS: SSL_INTERCEPTION_BYPASS_POLICYID,
+    CASE_04_CATEGORY_FILTERING_GOOD: "29",
+    CASE_06_CUSTOMIZED_ALLOWLIST_USER: "129",
+    CASE_06_CUSTOMIZED_ALLOWLIST_APP: "16",
+    CASE_07_CUSTOMIZED_BLOCKLIST_USER: "26",
+    CASE_08_CUSTOMIZED_BLOCKLIST_APP: "299",
 }

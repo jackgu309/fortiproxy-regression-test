@@ -97,13 +97,28 @@ def is_blocked_response(evidence: Evidence) -> bool:
     )
 
 
-def check_bad_category_case(evidence: Evidence) -> None:
+def check_allowed_filtering_case(evidence: Evidence) -> None:
+    """Accept only evidence of a successful HTTP response without an error."""
+    status = evidence.status_code
+    if evidence.error or status is None or not 200 <= status < 400:
+        raise AssertionError(
+            f"allowed filtering case {evidence.case_id} has no successful "
+            f"HTTP response: {evidence.format_text()}"
+        )
+
+
+def check_blocked_filtering_case(evidence: Evidence) -> None:
     """Accept only evidence that observes a Blocked Response."""
     if not is_blocked_response(evidence):
         raise AssertionError(
-            f"bad-category case {evidence.case_id} has no Blocked Response: "
+            f"blocked filtering case {evidence.case_id} has no Blocked Response: "
             f"{evidence.format_text()}"
         )
+
+
+def check_bad_category_case(evidence: Evidence) -> None:
+    """Accept only evidence that observes a Blocked Response."""
+    check_blocked_filtering_case(evidence)
 
 
 def check_ssl_interception_case(evidence: Evidence) -> None:
