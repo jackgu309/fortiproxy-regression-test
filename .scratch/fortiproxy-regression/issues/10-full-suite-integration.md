@@ -4,7 +4,7 @@
 
 **Blocked by:** 03: SSL Interception full matrix; 04: SSL Interception Bypass matrix; 06: Category-based and Customized Category Filtering matrix; 07: Policy ID verification adapter; 09: Banned File download control full matrix
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] A single pytest invocation executes all 13 scenarios across their documented nodes and ports.
 - [ ] The HTML report includes every case result, observed certificate issuer, Blocked Response evidence and skipped Policy ID reasons.
