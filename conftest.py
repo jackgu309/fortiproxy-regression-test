@@ -5,9 +5,18 @@ from html import escape
 import pytest
 from pytest_html import extras
 
+from fortiproxy_regression import settings
 from fortiproxy_regression.checks import check_policyid_case
 
 EVIDENCE_BY_NODEID = {}
+
+
+def pytest_configure(config):
+    """Reject untrustworthy run settings before tests are collected."""
+    try:
+        settings.validate_run(settings.run_settings())
+    except settings.ConcurrencyGuardError as error:
+        raise pytest.UsageError(str(error)) from error
 
 
 @pytest.fixture

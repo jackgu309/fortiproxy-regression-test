@@ -130,6 +130,8 @@ DEFAULT_SPLUNK_TIME_WINDOW_MINUTES = 5
 SPLUNK_ENABLED_ENV = "FRT_SPLUNK_ENABLED"
 SPLUNK_TIME_WINDOW_MINUTES_ENV = "FRT_SPLUNK_TIME_WINDOW_MINUTES"
 RUN_ID_ENV = "FRT_RUN_ID"
+CONCURRENCY_ENV = "FRT_CONCURRENCY"
+DEFAULT_CONCURRENCY = 1
 
 # One generated run id per process keeps every case's marker correlated to
 # the same run when FRT_RUN_ID is not supplied explicitly.
@@ -164,6 +166,40 @@ def splunk_settings(env: Mapping[str, str] | None = None) -> SplunkSettings:
         enabled=enabled,
         time_window_minutes=minutes,
         run_id=run_id,
+    )
+
+
+class ConcurrencyGuardError(ValueError):
+    """Raised when a run would make Splunk log correlation untrustworthy."""
+
+
+@dataclass(frozen=True)
+class RunSettings:
+    """Execution settings that affect log-correlation trustworthiness."""
+
+    concurrency: int
+    splunk: SplunkSettings
+
+
+def validate_run(run: RunSettings) -> None:
+    """Reject settings that would interleave marker-based Splunk lookups."""
+    if run.concurrency > 1 and run.splunk.enabled:
+        raise ConcurrencyGuardError(
+            f"concurrency={run.concurrency} is not allowed while Splunk "
+            "verification is enabled; set FRT_CONCURRENCY=1 or disable Splunk"
+        )
+
+
+def run_settings(env: Mapping[str, str] | None = None) -> RunSettings:
+    """Read execution settings from environment variables only."""
+    source = os.environ if env is None else env
+    raw = source.get(CONCURRENCY_ENV, "").strip()
+    concurrency = int(raw) if raw else DEFAULT_CONCURRENCY
+    if concurrency < 1:
+        raise ValueError("concurrency must be at least 1")
+    return RunSettings(
+        concurrency=concurrency,
+        splunk=splunk_settings(source),
     )
 
 
