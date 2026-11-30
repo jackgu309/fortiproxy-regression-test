@@ -72,9 +72,12 @@ class Evidence:
         )
         if self.policyid_verification is not None:
             text += f" policyid_check={self.policyid_verification.format_text()}"
-        if self.download is not None:
+        if self.download is None:
+            text += " download_artifact=none"
+        else:
             text += (
-                f" download_filename={self.download.filename!r} "
+                " download_artifact=present "
+                f"download_filename={self.download.filename!r} "
                 f"download_extension={self.download.extension!r} "
                 f"download_size={self.download.size} "
                 f"download_detected_type={self.download.detected_type!r} "

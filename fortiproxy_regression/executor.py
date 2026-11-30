@@ -44,7 +44,9 @@ def execute_case(
 
         def collector(target):
             if target.case_id in settings.DOWNLOAD_CASE_IDS:
-                return collect_download_evidence(target)
+                return collect_download_evidence(
+                    target, exchange=exchange, authenticator=authenticator
+                )
             return collect_evidence(
                 target, exchange=exchange, authenticator=authenticator
             )
