@@ -198,9 +198,7 @@ def test_offline_exchange_supplies_certificate_chain_to_evidence(record_evidence
     checks.check_ssl_interception_bypass_case(evidence)
 
 
-def test_offline_exchange_leaf_issuer_falls_back_to_single_certificate_chain(
-    record_evidence,
-):
+def test_offline_exchange_leaf_only_chain_is_rejected(record_evidence):
     target = settings.CASE_TARGETS_BY_ID[CASE_ID][0]
 
     class LeafOnlyExchange:
@@ -227,8 +225,10 @@ def test_offline_exchange_leaf_issuer_falls_back_to_single_certificate_chain(
     )
     record_evidence(evidence)
 
-    assert evidence.certificate_chain_issuers == (ORIGIN_ISSUER,)
-    checks.check_ssl_interception_bypass_case(evidence)
+    assert evidence.certificate_chain_issuers == ()
+    with pytest.raises(AssertionError) as error:
+        checks.check_ssl_interception_bypass_case(evidence)
+    assert "error" in str(error.value)
 
 
 def test_offline_non_auth_collector_records_served_issuer_as_chain(
@@ -245,15 +245,15 @@ def test_offline_non_auth_collector_records_served_issuer_as_chain(
     monkeypatch.setattr(transport.requests, "get", lambda *args, **kwargs: FakeResponse())
     monkeypatch.setattr(
         transport,
-        "fetch_leaf_issuer",
-        lambda case, proxy_authorization=None: ORIGIN_ISSUER,
+        "fetch_certificate_chain",
+        lambda case, proxy_authorization=None: (ORIGIN_ISSUER, "Some Origin Root"),
     )
 
     evidence = collect_evidence(target)
     record_evidence(evidence)
 
     assert evidence.certificate_issuer == ORIGIN_ISSUER
-    assert evidence.certificate_chain_issuers == (ORIGIN_ISSUER,)
+    assert evidence.certificate_chain_issuers == (ORIGIN_ISSUER, "Some Origin Root")
     checks.check_ssl_interception_bypass_case(evidence)
 
 

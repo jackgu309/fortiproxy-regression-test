@@ -35,8 +35,8 @@ def assert_policyid(record_evidence):
     """Assert the case's Policy ID, or skip with manual lookup details."""
 
     def _assert(evidence, **kwargs):
-        result = check_policyid_case(evidence, **kwargs)
         record_evidence(evidence)
+        result = check_policyid_case(evidence, **kwargs)
         if result.status == "skipped":
             pytest.skip(result.reason)
         assert result.status == "passed", result.reason
