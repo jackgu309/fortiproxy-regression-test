@@ -18,6 +18,9 @@ CASE_06_CUSTOMIZED_ALLOWLIST_USER = "case-06-customized-allowlist-user"
 CASE_06_CUSTOMIZED_ALLOWLIST_APP = "case-06-customized-allowlist-app"
 CASE_07_CUSTOMIZED_BLOCKLIST_USER = "case-07-customized-blocklist-user"
 CASE_08_CUSTOMIZED_BLOCKLIST_APP = "case-08-customized-blocklist-app"
+CASE_09_BANNED_FILE_BLOCK = "case-09-banned-file-block"
+CASE_10_BANNED_FILE_EXCEPTION = "case-10-banned-file-exception"
+CASE_11_NOT_BANNED_FILE = "case-11-not-banned-file"
 
 SHGHUIYU01 = "shghuiyu01"
 SHGHUIYU02 = "shghuiyu02"
@@ -77,6 +80,17 @@ APP_ALLOWLIST_TARGET_URL = "https://www.foxitsoftware.cn"
 USER_BLOCKLIST_TARGET_URL = "https://www.zhihu.com"
 APP_BLOCKLIST_TARGET_URL = "https://www.msftconnecttests.com"
 SSL_INTERCEPTION_BYPASS_POLICYID = "272"
+BANNED_FILE_EXE_URL = (
+    "https://file.foxitreader.cn/file/Channel/reader/"
+    "foxitxz_GA_NoFinishPage_FoxitInst.exe"
+)
+BANNED_FILE_EXCEPTION_MSI_URL = (
+    "https://demo.passware.com/files/PasswareKitAgent_64bit_Setup.msi"
+)
+FORTIPROXY_DOCUMENTATION_URL = (
+    "https://doc.fortinet.com/document/fortiproxy/7.6.6/"
+    "administration-guide/93302/getting-started"
+)
 
 BLOCKED_RESPONSE_KEYWORDS = (
     "Fortinet",
@@ -217,6 +231,38 @@ BAD_CATEGORY_CASE_05 = CaseTarget(
     target_url=BAD_CATEGORY_TARGET_URL,
 )
 
+BANNED_FILE_EXE_CASE = CaseTarget(
+    case_id=CASE_09_BANNED_FILE_BLOCK,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=BANNED_FILE_EXE_URL,
+)
+
+BANNED_FILE_EXCEPTION_MSI_CASE = CaseTarget(
+    case_id=CASE_10_BANNED_FILE_EXCEPTION,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=BANNED_FILE_EXCEPTION_MSI_URL,
+)
+
+NOT_BANNED_PDF_CASE = CaseTarget(
+    case_id=CASE_11_NOT_BANNED_FILE,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=FORTIPROXY_DOCUMENTATION_URL,
+)
+
+DOWNLOAD_CASE_IDS = frozenset(
+    {
+        CASE_09_BANNED_FILE_BLOCK,
+        CASE_10_BANNED_FILE_EXCEPTION,
+        CASE_11_NOT_BANNED_FILE,
+    }
+)
+
 
 def _ssl_interception_target(
     case_id: str, node: str, port: int, auth_mode: str | None = None
@@ -305,7 +351,7 @@ BAD_CATEGORY_CASE_05_TARGETS = _user_proxy_targets(
     CASE_05_CATEGORY_FILTERING_BAD, BAD_CATEGORY_TARGET_URL
 )
 
-# Every case's endpoints: interception, bypass and filtering matrices.
+# Every case's endpoints: interception, bypass, filtering and download cases.
 CASE_TARGETS_BY_ID = {
     CASE_01_SSL_INTERCEPTION_NON_AUTH: SSL_INTERCEPTION_NON_AUTH_TARGETS,
     CASE_02_SSL_INTERCEPTION_AUTH: SSL_INTERCEPTION_AUTH_TARGETS,
@@ -327,6 +373,9 @@ CASE_TARGETS_BY_ID = {
     CASE_08_CUSTOMIZED_BLOCKLIST_APP: _app_proxy_targets(
         CASE_08_CUSTOMIZED_BLOCKLIST_APP, APP_BLOCKLIST_TARGET_URL
     ),
+    CASE_09_BANNED_FILE_BLOCK: (BANNED_FILE_EXE_CASE,),
+    CASE_10_BANNED_FILE_EXCEPTION: (BANNED_FILE_EXCEPTION_MSI_CASE,),
+    CASE_11_NOT_BANNED_FILE: (NOT_BANNED_PDF_CASE,),
 }
 
 # Convenience view for single-target callers; matrix-aware code uses

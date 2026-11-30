@@ -1,11 +1,14 @@
 """Live evidence collection through an explicitly configured proxy."""
 
+import os
 import re
 import socket
 import ssl
-from urllib.parse import urlsplit
+from email.message import Message
+from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
+from bs4 import BeautifulSoup
 import requests_negotiate_sspi  # noqa: F401 - exposes served peercert on responses
 import urllib3
 from requests.adapters import HTTPAdapter
@@ -14,7 +17,8 @@ from cryptography.x509.oid import NameOID
 
 from . import settings
 from .auth import ProxyAuthenticationError, ProxyAuthenticator, ProxyResponse
-from .evidence import Evidence
+from .checks import is_blocked_response
+from .evidence import DownloadArtifact, Evidence, detect_file_type
 
 _CONNECT_OK = re.compile(rb"^HTTP/\d\.\d 2\d\d")
 _MAX_CONNECT_RESPONSE = 64 * 1024
@@ -113,6 +117,143 @@ def collect_evidence(
         mode, authorization = fallback
 
     return evidence
+
+
+def collect_download_evidence(
+    case: settings.CaseTarget, *, page_fetcher=None, downloader=None
+) -> Evidence:
+    """Collect a download through the Non-authenticated Proxy Port.
+
+    The response body is inspected in memory only. Downloaded files are never
+    executed or handed to another process.
+    """
+    evidence = Evidence(
+        case_id=case.case_id,
+        node=case.node,
+        port=case.port,
+        target_url=case.target_url,
+    )
+    target_url = case.target_url
+    if case.case_id == settings.CASE_11_NOT_BANNED_FILE:
+        if page_fetcher is None:
+            page_fetcher = _proxy_downloader(case)
+        try:
+            page_response = page_fetcher(case.target_url)
+        except requests.RequestException as error:
+            evidence.error = f"documentation page request failed: {error}"
+            return evidence
+        _apply_download_response(evidence, page_response, case.target_url)
+        evidence.page_excerpt = evidence.body_excerpt
+        pdf_url = _find_pdf_url(
+            page_response.text or "", evidence.final_url or case.target_url
+        )
+        if pdf_url is None:
+            evidence.error = "no .pdf link found on documentation page"
+            return evidence
+        evidence.discovered_url = pdf_url
+        target_url = pdf_url
+
+    if downloader is None:
+        downloader = _proxy_downloader(case)
+    try:
+        response = downloader(target_url)
+    except requests.RequestException as error:
+        evidence.error = f"download request failed: {error}"
+        return evidence
+
+    _apply_download_response(evidence, response, target_url)
+    response_error = getattr(response, "error", None)
+    if response_error:
+        evidence.error = response_error
+        return evidence
+    if is_blocked_response(evidence):
+        return evidence
+
+    content = response.content or b""
+    filename = _download_filename(target_url, evidence.headers)
+    evidence.download = DownloadArtifact(
+        filename=filename,
+        extension=os.path.splitext(filename)[1].lower(),
+        size=len(content),
+        detected_type=detect_file_type(content),
+        content=content,
+        url=evidence.final_url,
+    )
+    return evidence
+
+
+def _apply_download_response(evidence: Evidence, response, fallback_url: str) -> None:
+    """Copy response data into evidence for both page and file fetches.
+
+    Binary downloads are inspected from their magic bytes; their decoded text
+    is not copied into the report.
+    """
+    evidence.status_code = response.status_code
+    evidence.headers = dict(response.headers)
+    content_type = next(
+        (
+            value.casefold()
+            for name, value in evidence.headers.items()
+            if name.lower() == "content-type"
+        ),
+        "",
+    )
+    text_like = not content_type or any(
+        marker in content_type for marker in ("text/", "html", "json", "xml")
+    )
+    body = (response.text or "") if text_like else ""
+    evidence.body_excerpt = body[: settings.BODY_EXCERPT_CHARS]
+    evidence.final_url = response.url or fallback_url
+
+
+def _find_pdf_url(page_html: str, page_url: str) -> str | None:
+    """Return the first absolute PDF link found in a documentation page."""
+    soup = BeautifulSoup(page_html, "html.parser")
+    for link in soup.find_all("a", href=True):
+        href = str(link["href"]).strip()
+        if not href or not urlsplit(href).path.lower().endswith(".pdf"):
+            continue
+        absolute = urljoin(page_url, href)
+        target = urlsplit(absolute)
+        if target.scheme and target.netloc and target.path.lower().endswith(".pdf"):
+            return absolute
+    return None
+
+
+def _proxy_downloader(case: settings.CaseTarget):
+    """Return a GET callable bound to the case's explicit proxy."""
+    proxy_url = f"http://{case.proxy_host}:{case.port}"
+    proxies = {"http": proxy_url, "https": proxy_url}
+
+    def _get(url):
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        return requests.get(
+            url,
+            proxies=proxies,
+            timeout=settings.REQUEST_TIMEOUT_SECONDS,
+            verify=False,
+        )
+
+    return _get
+
+
+def _download_filename(url: str, headers: dict[str, str]) -> str:
+    """Return a safe basename from Content-Disposition or the request URL."""
+    disposition = next(
+        (
+            value
+            for name, value in headers.items()
+            if name.lower() == "content-disposition"
+        ),
+        "",
+    )
+    if disposition:
+        message = Message()
+        message["Content-Disposition"] = disposition
+        name = message.get_filename() or message.get_param("filename")
+        if name:
+            return re.split(r"[\\/]", unquote(name))[-1] or "download"
+    return re.split(r"[\\/]", unquote(urlsplit(url).path))[-1] or "download"
 
 
 def _collect_non_auth(case: settings.CaseTarget, evidence: Evidence) -> Evidence:
