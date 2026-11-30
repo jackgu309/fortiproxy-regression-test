@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Authenticated Proxy Port support; 05: Blocked Response detection and bad-category tracer bullet
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] `www.baidu.com` good-category access is checked on both User Proxy ports.
 - [ ] The User Proxy allowlist target `www.real.com` and the App Proxy allowlist target `www.foxitsoftware.cn` are checked on all their documented ports.
