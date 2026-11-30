@@ -10,28 +10,31 @@ from .policyid import TimeWindow
 
 CASE_01_SSL_INTERCEPTION_NON_AUTH = "case-01-ssl-interception-non-auth"
 CASE_02_SSL_INTERCEPTION_AUTH = "case-02-ssl-interception-auth"
+CASE_04_SSL_INTERCEPTION_BYPASS = "case-04-ssl-interception-bypass"
 CASE_SSL_INTERCEPTION_APP = "case-ssl-interception-app"
 CASE_05_CATEGORY_FILTERING_BAD = "case-05-category-filtering-bad"
 
 SHGHUIYU01 = "shghuiyu01"
-SHGHUIYU01_PROXY_HOST = "shghuiyu01.test.com.cn"
 SHGHUIYU02 = "shghuiyu02"
-SHGHUIYU02_PROXY_HOST = "shghuiyu02.test.com.cn"
 SHGHUIYU03 = "shghuiyu03"
-SHGHUIYU03_PROXY_HOST = "shghuiyu03.test.com.cn"
 SHGHUIYU04 = "shghuiyu04"
-SHGHUIYU04_PROXY_HOST = "shghuiyu04.test.com.cn"
 BJVHUIYU01 = "bjvhuiyu01"
-BJVHUIYU01_PROXY_HOST = "bjvhuiyu01.test.com.cn"
 BJVHUIYU02 = "bjvhuiyu02"
-BJVHUIYU02_PROXY_HOST = "bjvhuiyu02.test.com.cn"
 BJVHUIYU03 = "bjvhuiyu03"
-BJVHUIYU03_PROXY_HOST = "bjvhuiyu03.test.com.cn"
 BJVHUIYU04 = "bjvhuiyu04"
-BJVHUIYU04_PROXY_HOST = "bjvhuiyu04.test.com.cn"
 
 USER_PROXY_NODES = (SHGHUIYU01, SHGHUIYU02, BJVHUIYU01, BJVHUIYU02)
 APP_PROXY_NODES = (SHGHUIYU03, SHGHUIYU04, BJVHUIYU03, BJVHUIYU04)
+
+SHGHUIYU01_PROXY_HOST = "shghuiyu01.test.com.cn"
+SHGHUIYU02_PROXY_HOST = "shghuiyu02.test.com.cn"
+SHGHUIYU03_PROXY_HOST = "shghuiyu03.test.com.cn"
+SHGHUIYU04_PROXY_HOST = "shghuiyu04.test.com.cn"
+BJVHUIYU01_PROXY_HOST = "bjvhuiyu01.test.com.cn"
+BJVHUIYU02_PROXY_HOST = "bjvhuiyu02.test.com.cn"
+BJVHUIYU03_PROXY_HOST = "bjvhuiyu03.test.com.cn"
+BJVHUIYU04_PROXY_HOST = "bjvhuiyu04.test.com.cn"
+
 PROXY_HOST_BY_NODE = {
     SHGHUIYU01: SHGHUIYU01_PROXY_HOST,
     SHGHUIYU02: SHGHUIYU02_PROXY_HOST,
@@ -42,6 +45,9 @@ PROXY_HOST_BY_NODE = {
     BJVHUIYU03: BJVHUIYU03_PROXY_HOST,
     BJVHUIYU04: BJVHUIYU04_PROXY_HOST,
 }
+USER_PROXY_HOST_BY_NODE = {
+    node: PROXY_HOST_BY_NODE[node] for node in USER_PROXY_NODES
+}
 
 USER_PROXY_NON_AUTH_PORT = 9090
 USER_PROXY_AUTH_PORT = 9999
@@ -49,7 +55,12 @@ APP_PROXY_NON_AUTH_PORT = 8080
 APP_PROXY_AUTH_PORT = 8888
 APP_PROXY_WINHTTP_PORT = 7777
 SSL_INTERCEPTION_TARGET_URL = "https://www.baidu.com"
+SSL_INTERCEPTION_BYPASS_TARGET_URL = (
+    "https://morganstanleychina.sharepoint.cn/sites/howto/SitePages/"
+    "COD%20Migration/Welcome-to-COD.aspx"
+)
 BAD_CATEGORY_TARGET_URL = "https://pan.baidu.com"
+SSL_INTERCEPTION_BYPASS_POLICYID = "272"
 
 BLOCKED_RESPONSE_KEYWORDS = (
     "Fortinet",
@@ -145,6 +156,7 @@ class CaseTarget:
     port: int
     target_url: str
     auth_mode: str | None = None
+    expected_policyid: str | None = None
 
 
 SSL_INTERCEPTION_CASE_01 = CaseTarget(
@@ -162,6 +174,23 @@ SSL_INTERCEPTION_CASE_02 = CaseTarget(
     port=USER_PROXY_AUTH_PORT,
     target_url=SSL_INTERCEPTION_TARGET_URL,
     auth_mode=AUTH_MODE_NEGOTIATE,
+)
+
+SSL_INTERCEPTION_BYPASS_CASE_04 = tuple(
+    CaseTarget(
+        case_id=CASE_04_SSL_INTERCEPTION_BYPASS,
+        node=node,
+        proxy_host=USER_PROXY_HOST_BY_NODE[node],
+        port=port,
+        target_url=SSL_INTERCEPTION_BYPASS_TARGET_URL,
+        auth_mode=auth_mode,
+        expected_policyid=SSL_INTERCEPTION_BYPASS_POLICYID,
+    )
+    for node in USER_PROXY_NODES
+    for port, auth_mode in (
+        (USER_PROXY_AUTH_PORT, AUTH_MODE_NEGOTIATE),
+        (USER_PROXY_NON_AUTH_PORT, None),
+    )
 )
 
 BAD_CATEGORY_CASE_05 = CaseTarget(
@@ -209,6 +238,7 @@ SSL_INTERCEPTION_APP_TARGETS = tuple(
     for port, auth_mode in APP_PROXY_PORT_AUTH_MODES
 )
 
+# Ticket 03's 20 interception endpoints remain keyed by (case, node, port).
 SSL_INTERCEPTION_CASE_TARGETS = {
     (target.case_id, target.node, target.port): target
     for target in (
@@ -218,29 +248,41 @@ SSL_INTERCEPTION_CASE_TARGETS = {
     )
 }
 
+# Every case's endpoints, including ticket 04's eight bypass endpoints.
+CASE_TARGETS_BY_ID = {
+    CASE_01_SSL_INTERCEPTION_NON_AUTH: SSL_INTERCEPTION_NON_AUTH_TARGETS,
+    CASE_02_SSL_INTERCEPTION_AUTH: SSL_INTERCEPTION_AUTH_TARGETS,
+    CASE_SSL_INTERCEPTION_APP: SSL_INTERCEPTION_APP_TARGETS,
+    CASE_04_SSL_INTERCEPTION_BYPASS: SSL_INTERCEPTION_BYPASS_CASE_04,
+    CASE_05_CATEGORY_FILTERING_BAD: (BAD_CATEGORY_CASE_05,),
+}
+
+# Convenience view for single-target callers; matrix-aware code uses
+# CASE_TARGETS_BY_ID so every (node, port) endpoint stays addressable.
 CASES = {
-    SSL_INTERCEPTION_CASE_01.case_id: SSL_INTERCEPTION_CASE_01,
-    SSL_INTERCEPTION_CASE_02.case_id: SSL_INTERCEPTION_CASE_02,
-    CASE_SSL_INTERCEPTION_APP: SSL_INTERCEPTION_APP_TARGETS[0],
-    BAD_CATEGORY_CASE_05.case_id: BAD_CATEGORY_CASE_05,
+    case_id: targets[0] for case_id, targets in CASE_TARGETS_BY_ID.items()
 }
 
 
 def case_target(case_id: str, node: str, port: int) -> CaseTarget:
     """Resolve one case to its explicitly configured (node, port) target."""
-    target = SSL_INTERCEPTION_CASE_TARGETS.get((case_id, node, port))
-    if target is not None:
-        return target
-    case = CASES.get(case_id)
-    if case is None:
+    targets = CASE_TARGETS_BY_ID.get(case_id)
+    if not targets:
         raise KeyError(f"unknown case id: {case_id}")
-    if (node, port) != (case.node, case.port):
-        raise ValueError(
-            f"case {case_id} has no target ({node}, {port}); "
-            f"known target is ({case.node}, {case.port})"
+    matches = [target for target in targets if (target.node, target.port) == (node, port)]
+    if not matches:
+        available = ", ".join(
+            f"({target.node}, {target.port})" for target in targets
         )
-    return case
+        raise ValueError(
+            f"case {case_id} does not target ({node}, {port}); "
+            f"available endpoints: {available}"
+        )
+    return matches[0]
 
 
-# Policy IDs recorded in index fortinet_proxy for allowed SSL Interception traffic.
-EXPECTED_POLICYID_BY_CASE = {CASE_01_SSL_INTERCEPTION_NON_AUTH: "29"}
+# Policy IDs recorded in index fortinet_proxy for allowed traffic.
+EXPECTED_POLICYID_BY_CASE = {
+    CASE_01_SSL_INTERCEPTION_NON_AUTH: "29",
+    CASE_04_SSL_INTERCEPTION_BYPASS: SSL_INTERCEPTION_BYPASS_POLICYID,
+}

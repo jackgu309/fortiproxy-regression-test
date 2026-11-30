@@ -138,7 +138,9 @@ def _collect_non_auth(case: settings.CaseTarget, evidence: Evidence) -> Evidence
     evidence.final_url = response.url
 
     try:
-        evidence.certificate_issuer = fetch_leaf_issuer(case)
+        issuer = fetch_leaf_issuer(case)
+        evidence.certificate_issuer = issuer
+        evidence.certificate_chain_issuers = (issuer,)
     except (OSError, ssl.SSLError, ValueError, RuntimeError) as error:
         evidence.error = f"certificate issuer unavailable: {error}"
     return evidence
@@ -151,6 +153,10 @@ def _apply_response(evidence: Evidence, response: ProxyResponse) -> None:
     evidence.body_excerpt = response.body[: settings.BODY_EXCERPT_CHARS]
     evidence.final_url = response.final_url
     evidence.certificate_issuer = response.certificate_issuer
+    chain = response.certificate_chain_issuers
+    if not chain and response.certificate_issuer:
+        chain = (response.certificate_issuer,)
+    evidence.certificate_chain_issuers = chain
 
 
 class AuthenticatedProxyAdapter(HTTPAdapter):
