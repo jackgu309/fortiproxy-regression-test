@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Authenticated Proxy Port support; 08: Banned File download control tracer bullet
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The banned executable case runs on every User Proxy port and every App Proxy port, including the WinHTTP Port.
 - [ ] The App Proxy banned-file case reuses the executable download URL from the User Proxy case, with the bare homepage target recorded as a source-document typo.
