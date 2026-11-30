@@ -1,0 +1,135 @@
+背景：fortiproxy目前os升级操作比较多，每次升级完成后我们都需要手工测试fortiproxy功能，就非常的耗时耗人，所以我们需要自动化测试这些功能
+
+下面是我们第一阶段梳理出来的需要自动化测试的case
+user proxy 
+http://shghuiyu01.test.com.cn
+http://shghuiyu02.test.com.cn
+http://bjvhuiyu01.test.com.cn
+http://bjvhuiyu02.test.com.cn
+1.authenticated proxy port(tcp 9999)
+2.Non-authenticated proxy port(tcp 9090) 
+
+app proxy
+http://shghuiyu03.test.com.cn
+http://shghuiyu04.test.com.cn
+http://bjvhuiyu03.test.com.cn
+http://bjvhuiyu04.test.com.cn
+1.authenticated proxy port(tcp 8888)
+2.Non-authenticated proxy port(tcp 8080)
+3.Winhttp proxy port(tcp 7777)
+
+test case
+ssl interception: check whether ssl interception work properley on user proxy and app proxy. both ssl interception and ssl interception bypass are required to test
+1. ssl interception on user proxy
+    Test description：test whether SSL interception can work on user proxy
+    (1)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+    每次设置完成后，在浏览器中访问www.baidu.com,浏览器上能看到对应的证书信息：
+    Morgan Stanley Prod COD S2 SSL Inspection CA 01(shghuiyu01)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 02(shghuiyu02)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 05(bjvhuiyu01)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 06(bjvhuiyu02)
+    在splunk（index fortinet_proxy）日志中能看到policyid=29的这条日志信息
+
+    (2)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    每次设置完成后，在浏览器中访问www.baidu.com,浏览器上能看到对应的证书信息：
+    Morgan Stanley Prod COD S2 SSL Inspection CA 01(shghuiyu01)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 02(shghuiyu02)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 05(bjvhuiyu01)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 06(bjvhuiyu02)
+    在splunk（index fortinet_proxy）日志中能看到policyid=29的这条日志信息
+
+2. ssl interception on app proxy
+    Test description：test whether SSL interception can work on app proxy
+    (1)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu03.test.com.cn:8888 http://shghuiyu04.test.com.cn:8888 http://bjvhuiyu03.test.com.cn:8888 http://bjvhuiyu04.test.com.cn:8888 
+    每次设置完成后，在浏览器中访问www.baidu.cn,浏览器上能看到对应的证书信息：
+    Morgan Stanley Prod COD S2 SSL Inspection CA 03(shghuiyu03)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 04(shghuiyu04)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 07(bjvhuiyu03)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 08(bjvhuiyu04)
+
+
+    (2)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu03.test.com.cn:8080 http://shghuiyu04.test.com.cn:8080 http://bjvhuiyu03.test.com.cn:8080 http://bjvhuiyu04.test.com.cn:8080 
+    每次设置完成后，在浏览器中访问www.baidu.com,浏览器上能看到对应的证书信息：
+    Morgan Stanley Prod COD S2 SSL Inspection CA 03(shghuiyu03)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 04(shghuiyu04)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 07(bjvhuiyu03)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 08(bjvhuiyu04)
+
+
+    (3)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu03.test.com.cn:7777  http://shghuiyu04.test.com.cn:7777  http://bjvhuiyu03.test.com.cn:7777  http://bjvhuiyu04.test.com.cn:7777 
+    每次设置完成后，在浏览器中访问www.baidu.com,浏览器上能看到对应的证书信息：
+    Morgan Stanley Prod COD S2 SSL Inspection CA 03(shghuiyu03)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 04(shghuiyu04)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 07(bjvhuiyu03)
+    Morgan Stanley Prod COD S2 SSL Inspection CA 08(bjvhuiyu04)
+
+3.ssl interception bypass on user proxy
+   Test description：test whether SSL interception bypass can work on user proxy
+    (1)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999  http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+    每次设置完成后，在浏览器中访问https://morganstanleychina.sharepoint.cn/sites/howto/SitePages/COD%20Migration/Welcome-to-COD.aspx,浏览器上能看到对应的证书信息：
+	DigiCert Basic OV G2 TLS CN RSA4096 SHA256 2022 CA1	
+    在splunk（index fortinet_proxy）日志中能看到policyid=272的这条日志信息
+
+    (2)需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    每次设置完成后，在浏览器中访问https://morganstanleychina.sharepoint.cn/sites/howto/SitePages/COD%20Migration/Welcome-to-COD.aspx,浏览器上能看到对应的证书信息：
+	DigiCert Basic OV G2 TLS CN RSA4096 SHA256 2022 CA1	
+    在splunk（index fortinet_proxy）日志中能看到policyid=272的这条日志信息
+
+4.Category-based filtering - Good Category filtering on user proxy
+   Test case description: Test whether good category filtering can work on fortiproxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问www.baidu.com可以访问成功，在splunk（index fortinet_proxy）日志中能看到policyid=29的这条日志信息
+
+5.Category-based filtering - Bad Category filtering on user proxy
+   Test case description: Test whether Bad category filtering can work on fortiproxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问pan.baidu.com应该被block
+   
+6.customized category filtering - allowlist on user proxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问www.real.com可以访问成功，在splunk（index fortinet_proxy）日志中能看到policyid=129的这条日志信息
+
+6.customized category filtering - allowlist on app proxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu03.test.com.cn:8888 http://shghuiyu04.test.com.cn:8888 http://bjvhuiyu03.test.com.cn:8888 http://bjvhuiyu04.test.com.cn:8888 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：分别设置：http://shghuiyu03.test.com.cn:8080 http://shghuiyu04.test.com.cn:8080 http://bjvhuiyu03.test.com.cn:8080 http://bjvhuiyu04.test.com.cn:8080  
+     需要在windows 的proxy setting中设置proxy地址，分别设置：分别设置：http://shghuiyu03.test.com.cn:7777  http://shghuiyu04.test.com.cn:7777  http://bjvhuiyu03.test.com.cn:7777  http://bjvhuiyu04.test.com.cn:7777  
+    在以上的12次设置中，每一次设置完成后需要在浏览器中访问www.foxitsoftware.cn可以访问成功，在splunk（index fortinet_proxy）日志中能看到policyid=16的这条日志信息
+
+7.customized category filtering - blocklist on user proxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问www.zhihu.com应该被block，在splunk（index fortinet_proxy）日志中能看到policyid=26的这条日志信息
+
+8.customized category filtering - blocklist on app proxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu03.test.com.cn:8888 http://shghuiyu04.test.com.cn:8888 http://bjvhuiyu03.test.com.cn:8888 http://bjvhuiyu04.test.com.cn:8888 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：分别设置：http://shghuiyu03.test.com.cn:8080 http://shghuiyu04.test.com.cn:8080 http://bjvhuiyu03.test.com.cn:8080 http://bjvhuiyu04.test.com.cn:8080  
+     需要在windows 的proxy setting中设置proxy地址，分别设置：分别设置：http://shghuiyu03.test.com.cn:7777  http://shghuiyu04.test.com.cn:7777  http://bjvhuiyu03.test.com.cn:7777  http://bjvhuiyu04.test.com.cn:7777  
+    在以上的12次设置中，每一次设置完成后需要在浏览器中访问www.msftconnecttests.com应该被block，在splunk（index fortinet_proxy）日志中能看到policyid=299的这条日志信息
+
+9.File type download control - Banned file block on user proxy
+   Test whether the defined banned file can be blocked on user proxy
+    (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问https://file.foxitreader.cn/file/Channel/reader/foxitxz_GA_NoFinishPage_FoxitInst.exe 被block
+
+10.File type download control - Banned file exception on user proxy
+   Test whether the defined banned file exception can be download on user proxy
+    (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问https://demo.passware.com/files/PasswareKitAgent_64bit_Setup.msi 文件能够正常下载
+
+11.File type download control - not Banned file access on user proxy
+   Test whether the not defined as banned file can be download on user proxy
+    (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9999 http://shghuiyu02.test.com.cn:9999 http://bjvhuiyu01.test.com.cn:9999 http://bjvhuiyu02.test.com.cn:9999 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu01.test.com.cn:9090 http://shghuiyu02.test.com.cn:9090 http://bjvhuiyu01.test.com.cn:9090 http://bjvhuiyu02.test.com.cn:9090 
+    在以上的八次设置中，每一次设置完成后需要在浏览器中访问https://doc.fortinet.com/document/fortiproxy/7.6.6/administration-guide/93302/getting-started  click the icon to download the PDF file should be download, 在splunk（index fortinet_proxy）日志中能看到policyid=19的这条日志信息 
+
+12.File type download control - Banned file block on app proxy
+   Test whether the defined banned file can be block on app proxy
+   (1) 需要在windows 的proxy setting中设置proxy地址，分别设置：http://shghuiyu03.test.com.cn:8888 http://shghuiyu04.test.com.cn:8888 http://bjvhuiyu03.test.com.cn:8888 http://bjvhuiyu04.test.com.cn:8888 
+      需要在windows 的proxy setting中设置proxy地址，分别设置：分别设置：http://shghuiyu03.test.com.cn:8080 http://shghuiyu04.test.com.cn:8080 http://bjvhuiyu03.test.com.cn:8080 http://bjvhuiyu04.test.com.cn:8080  
+     需要在windows 的proxy setting中设置proxy地址，分别设置：分别设置：http://shghuiyu03.test.com.cn:7777  http://shghuiyu04.test.com.cn:7777  http://bjvhuiyu03.test.com.cn:7777  http://bjvhuiyu04.test.com.cn:7777  
+    在以上的12次设置中，每一次设置完成后需要在浏览器中访问www.foxitsoftware.cn 应该被block
