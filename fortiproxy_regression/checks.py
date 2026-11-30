@@ -26,6 +26,12 @@ def check_ssl_interception_case(evidence: Evidence) -> None:
     if case is None:
         raise AssertionError(f"unknown case id in evidence: {evidence.case_id}")
 
+    if case.auth_mode and not evidence.auth_mode:
+        raise AssertionError(
+            f"case {evidence.case_id} requires {case.auth_mode} proxy auth, "
+            f"but evidence has no auth_mode: {evidence.format_text()}"
+        )
+
     if evidence.status_code is None or not 200 <= evidence.status_code < 400:
         raise AssertionError(
             f"case {evidence.case_id} has no successful HTTP response: "
