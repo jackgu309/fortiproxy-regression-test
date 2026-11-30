@@ -21,6 +21,7 @@ CASE_08_CUSTOMIZED_BLOCKLIST_APP = "case-08-customized-blocklist-app"
 CASE_09_BANNED_FILE_BLOCK = "case-09-banned-file-block"
 CASE_10_BANNED_FILE_EXCEPTION = "case-10-banned-file-exception"
 CASE_11_NOT_BANNED_FILE = "case-11-not-banned-file"
+CASE_12_BANNED_FILE_BLOCK_APP = "case-12-banned-file-block-app"
 
 SHGHUIYU01 = "shghuiyu01"
 SHGHUIYU02 = "shghuiyu02"
@@ -84,6 +85,9 @@ BANNED_FILE_EXE_URL = (
     "https://file.foxitreader.cn/file/Channel/reader/"
     "foxitxz_GA_NoFinishPage_FoxitInst.exe"
 )
+# The source document gives case 12 only the bare www.foxitsoftware.cn
+# homepage; case 09's executable download URL is the intended target.
+APP_BANNED_FILE_SOURCE_HOMEPAGE_TYPO = "www.foxitsoftware.cn"
 BANNED_FILE_EXCEPTION_MSI_URL = (
     "https://demo.passware.com/files/PasswareKitAgent_64bit_Setup.msi"
 )
@@ -260,6 +264,7 @@ DOWNLOAD_CASE_IDS = frozenset(
         CASE_09_BANNED_FILE_BLOCK,
         CASE_10_BANNED_FILE_EXCEPTION,
         CASE_11_NOT_BANNED_FILE,
+        CASE_12_BANNED_FILE_BLOCK_APP,
     }
 )
 
@@ -351,6 +356,19 @@ BAD_CATEGORY_CASE_05_TARGETS = _user_proxy_targets(
     CASE_05_CATEGORY_FILTERING_BAD, BAD_CATEGORY_TARGET_URL
 )
 
+BANNED_FILE_EXE_TARGETS = _user_proxy_targets(
+    CASE_09_BANNED_FILE_BLOCK, BANNED_FILE_EXE_URL
+)
+BANNED_FILE_EXCEPTION_MSI_TARGETS = _user_proxy_targets(
+    CASE_10_BANNED_FILE_EXCEPTION, BANNED_FILE_EXCEPTION_MSI_URL
+)
+NOT_BANNED_PDF_TARGETS = _user_proxy_targets(
+    CASE_11_NOT_BANNED_FILE, FORTIPROXY_DOCUMENTATION_URL
+)
+BANNED_FILE_APP_TARGETS = _app_proxy_targets(
+    CASE_12_BANNED_FILE_BLOCK_APP, BANNED_FILE_EXE_URL
+)
+
 # Every case's endpoints: interception, bypass, filtering and download cases.
 CASE_TARGETS_BY_ID = {
     CASE_01_SSL_INTERCEPTION_NON_AUTH: SSL_INTERCEPTION_NON_AUTH_TARGETS,
@@ -373,9 +391,10 @@ CASE_TARGETS_BY_ID = {
     CASE_08_CUSTOMIZED_BLOCKLIST_APP: _app_proxy_targets(
         CASE_08_CUSTOMIZED_BLOCKLIST_APP, APP_BLOCKLIST_TARGET_URL
     ),
-    CASE_09_BANNED_FILE_BLOCK: (BANNED_FILE_EXE_CASE,),
-    CASE_10_BANNED_FILE_EXCEPTION: (BANNED_FILE_EXCEPTION_MSI_CASE,),
-    CASE_11_NOT_BANNED_FILE: (NOT_BANNED_PDF_CASE,),
+    CASE_09_BANNED_FILE_BLOCK: BANNED_FILE_EXE_TARGETS,
+    CASE_10_BANNED_FILE_EXCEPTION: BANNED_FILE_EXCEPTION_MSI_TARGETS,
+    CASE_11_NOT_BANNED_FILE: NOT_BANNED_PDF_TARGETS,
+    CASE_12_BANNED_FILE_BLOCK_APP: BANNED_FILE_APP_TARGETS,
 }
 
 # Convenience view for single-target callers; matrix-aware code uses

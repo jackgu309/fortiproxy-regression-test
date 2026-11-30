@@ -16,7 +16,11 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 
 from . import settings
-from .auth import ProxyAuthenticationError, ProxyAuthenticator, ProxyResponse
+from .auth import (
+    ProxyAuthenticationError,
+    ProxyAuthenticator,
+    ProxyResponse,
+)
 from .checks import is_blocked_response
 from .evidence import DownloadArtifact, Evidence, detect_file_type
 
@@ -120,9 +124,14 @@ def collect_evidence(
 
 
 def collect_download_evidence(
-    case: settings.CaseTarget, *, page_fetcher=None, downloader=None
+    case: settings.CaseTarget,
+    *,
+    page_fetcher=None,
+    downloader=None,
+    exchange=None,
+    authenticator=None,
 ) -> Evidence:
-    """Collect a download through the Non-authenticated Proxy Port.
+    """Collect a download through the case's explicitly configured proxy port.
 
     The response body is inspected in memory only. Downloaded files are never
     executed or handed to another process.
@@ -132,11 +141,23 @@ def collect_download_evidence(
         node=case.node,
         port=case.port,
         target_url=case.target_url,
+        auth_mode=case.auth_mode,
     )
+    if downloader is None:
+        if case.auth_mode is None:
+            downloader = _proxy_downloader(case)
+        else:
+            downloader = _authenticated_downloader(
+                case,
+                exchange,
+                authenticator,
+                on_mode=lambda mode: setattr(evidence, "auth_mode", mode),
+            )
+
     target_url = case.target_url
     if case.case_id == settings.CASE_11_NOT_BANNED_FILE:
         if page_fetcher is None:
-            page_fetcher = _proxy_downloader(case)
+            page_fetcher = downloader
         try:
             page_response = page_fetcher(case.target_url)
         except requests.RequestException as error:
@@ -153,8 +174,6 @@ def collect_download_evidence(
         evidence.discovered_url = pdf_url
         target_url = pdf_url
 
-    if downloader is None:
-        downloader = _proxy_downloader(case)
     try:
         response = downloader(target_url)
     except requests.RequestException as error:
@@ -201,9 +220,18 @@ def _apply_download_response(evidence: Evidence, response, fallback_url: str) ->
     text_like = not content_type or any(
         marker in content_type for marker in ("text/", "html", "json", "xml")
     )
-    body = (response.text or "") if text_like else ""
-    evidence.body_excerpt = body[: settings.BODY_EXCERPT_CHARS]
-    evidence.final_url = response.url or fallback_url
+    body = getattr(response, "text", None)
+    if body is None:
+        body = getattr(response, "body", "") or ""
+    if text_like:
+        evidence.body_excerpt = (body or "")[: settings.BODY_EXCERPT_CHARS]
+    else:
+        evidence.body_excerpt = ""
+    evidence.final_url = (
+        getattr(response, "url", None)
+        or getattr(response, "final_url", None)
+        or fallback_url
+    )
 
 
 def _find_pdf_url(page_html: str, page_url: str) -> str | None:
@@ -233,6 +261,59 @@ def _proxy_downloader(case: settings.CaseTarget):
             timeout=settings.REQUEST_TIMEOUT_SECONDS,
             verify=False,
         )
+
+    return _get
+
+
+def _authenticated_downloader(case, exchange, authenticator, on_mode=None):
+    """Return a GET callable that authenticates to the case's proxy port."""
+    if exchange is None:
+        exchange = RequestsProxyExchange()
+    if authenticator is None:
+        authenticator = ProxyAuthenticator()
+    try:
+        mode, authorization = authenticator.initial_authorization(case)
+    except ProxyAuthenticationError as error:
+
+        def _failed(url):
+            return ProxyResponse(
+                status_code=None,
+                headers={},
+                body="",
+                final_url=url,
+                error=str(error),
+            )
+
+        return _failed
+
+    if on_mode is not None:
+        on_mode(mode)
+
+    def _get(url):
+        nonlocal mode, authorization
+        response = exchange.request(case, authorization, url=url)
+        if response.status_code == 407:
+            try:
+                fallback = authenticator.fallback_authorization(
+                    case, response.headers.get("Proxy-Authenticate", "")
+                )
+            except ProxyAuthenticationError as error:
+                response.error = str(error)
+                return response
+            if fallback is None:
+                response.error = (
+                    f"proxy rejected {mode} authentication with HTTP 407"
+                )
+                return response
+            mode, authorization = fallback
+            if on_mode is not None:
+                on_mode(mode)
+            response = exchange.request(case, authorization, url=url)
+            if response.status_code == 407:
+                response.error = (
+                    f"proxy rejected {mode} authentication with HTTP 407"
+                )
+        return response
 
     return _get
 
@@ -320,14 +401,15 @@ class RequestsProxyExchange:
         self._session_factory = session_factory or requests.Session
         self._challenge_probe = challenge_probe or probe_proxy_challenge
 
-    def request(self, case, authorization):
+    def request(self, case, authorization, url=None):
+        request_url = url or case.target_url
         challenge = self._challenge_probe(case, authorization)
         if challenge is not None and challenge[0] == 407:
             return ProxyResponse(
                 status_code=407,
                 headers=challenge[1],
                 body="",
-                final_url=case.target_url,
+                final_url=request_url,
             )
 
         session = self._session_factory()
@@ -340,7 +422,7 @@ class RequestsProxyExchange:
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         try:
             response = session.get(
-                case.target_url,
+                request_url,
                 proxies=proxies,
                 timeout=settings.REQUEST_TIMEOUT_SECONDS,
                 verify=False,
@@ -350,7 +432,7 @@ class RequestsProxyExchange:
                 status_code=None,
                 headers={},
                 body="",
-                final_url=case.target_url,
+                final_url=request_url,
                 error=f"HTTP request failed: {error}",
             )
 
@@ -371,6 +453,7 @@ class RequestsProxyExchange:
             headers=dict(response.headers),
             body=response.text,
             final_url=response.url,
+            content=getattr(response, "content", b"") or b"",
             certificate_issuer=issuer,
             error=error_text,
         )

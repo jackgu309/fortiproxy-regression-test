@@ -54,6 +54,7 @@ class ProxyResponse:
     certificate_issuer: str | None = None
     certificate_chain_issuers: tuple[str, ...] = ()
     error: str | None = None
+    content: bytes = b""
 
 
 @dataclass(frozen=True)
