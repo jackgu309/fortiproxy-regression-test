@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Non-authenticated User Proxy SSL Interception tracer bullet
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] An adapter exposes a `query_policyid(marker, policyid, time_window)` contract and is the only place that touches the internal `query-from-splunk` package.
 - [ ] The adapter binds to the real usage example supplied for that package; until it is supplied, only the contract and a fake implementation exist.

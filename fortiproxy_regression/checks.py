@@ -1,7 +1,10 @@
 """Assertions that consume only the case-executor's evidence."""
 
+from datetime import datetime, timezone
+
 from . import settings
 from .evidence import Evidence
+from .policyid import PolicyIdVerification, QueryPolicyId, TimeWindow, verify_policyid
 
 
 def assert_ssl_interception(evidence: Evidence, expected_issuer: str) -> None:
@@ -39,3 +42,36 @@ def check_ssl_interception_case(evidence: Evidence) -> None:
     assert_ssl_interception(
         evidence, settings.INSPECTION_CA_BY_NODE[case.node]
     )
+
+
+def check_policyid_case(
+    evidence: Evidence,
+    *,
+    adapter: QueryPolicyId | None = None,
+    splunk: settings.SplunkSettings | None = None,
+    time_window: TimeWindow | None = None,
+) -> PolicyIdVerification:
+    """Verify the case's expected Policy ID through the adapter contract."""
+    splunk = splunk or settings.splunk_settings()
+    expected = settings.EXPECTED_POLICYID_BY_CASE.get(evidence.case_id)
+    if expected is None:
+        raise AssertionError(
+            f"no expected Policy ID configured for case {evidence.case_id}"
+        )
+    requested_at = evidence.requested_at or datetime.now(timezone.utc)
+    window = time_window or settings.time_window_for(requested_at, splunk)
+    if adapter is None:
+        from .splunk_adapter import query_policyid
+
+        adapter = query_policyid
+
+    result = verify_policyid(
+        target_url=evidence.target_url,
+        expected_policyid=expected,
+        time_window=window,
+        marker=evidence.query_marker,
+        enabled=splunk.enabled,
+        adapter=adapter,
+    )
+    evidence.policyid_verification = result
+    return result

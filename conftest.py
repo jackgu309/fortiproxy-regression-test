@@ -5,6 +5,8 @@ from html import escape
 import pytest
 from pytest_html import extras
 
+from fortiproxy_regression.checks import check_policyid_case
+
 EVIDENCE_BY_NODEID = {}
 
 
@@ -17,6 +19,21 @@ def record_evidence(request):
         EVIDENCE_BY_NODEID[request.node.nodeid] = evidence
 
     return _record
+
+
+@pytest.fixture
+def assert_policyid(record_evidence):
+    """Assert the case's Policy ID, or skip with manual lookup details."""
+
+    def _assert(evidence, **kwargs):
+        result = check_policyid_case(evidence, **kwargs)
+        record_evidence(evidence)
+        if result.status == "skipped":
+            pytest.skip(result.reason)
+        assert result.status == "passed", result.reason
+        return result
+
+    return _assert
 
 
 @pytest.hookimpl(hookwrapper=True)

@@ -1,6 +1,9 @@
 """Observable result of one case attempt."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
+
+from .policyid import PolicyIdVerification
 
 
 @dataclass
@@ -18,13 +21,21 @@ class Evidence:
     certificate_issuer: str | None = None
     expected_issuer: str | None = None
     error: str | None = None
+    query_marker: str | None = None
+    requested_at: datetime | None = None
+    policyid_verification: "PolicyIdVerification | None" = None
 
     def format_text(self) -> str:
         """One-line evidence summary for the terminal and HTML report."""
-        return (
+        text = (
             f"case={self.case_id} node={self.node} port={self.port} "
             f"target={self.target_url} status={self.status_code} "
             f"final_url={self.final_url!r} "
             f"issuer={self.certificate_issuer!r} "
-            f"expected_issuer={self.expected_issuer!r} error={self.error!r}"
+            f"expected_issuer={self.expected_issuer!r} error={self.error!r} "
+            f"marker={self.query_marker!r} "
+            f"requested_at={self.requested_at!r}"
         )
+        if self.policyid_verification is not None:
+            text += f" policyid_check={self.policyid_verification.format_text()}"
+        return text
