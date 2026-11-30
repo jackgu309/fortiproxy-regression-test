@@ -7,10 +7,19 @@ module holds only contract types, marker helpers and the offline fake.
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from typing import Protocol
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 MARKER_QUERY_KEY = "frt"
+
+
+class VerificationStatus(str, Enum):
+    """Observable outcome of a Policy ID verification."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    SKIPPED = "skipped"
 
 
 @dataclass(frozen=True)
@@ -28,7 +37,7 @@ class TimeWindow:
 class PolicyIdVerification:
     """Externally observable result of one Policy ID assertion."""
 
-    status: str
+    status: VerificationStatus
     time_window: TimeWindow
     query_url: str
     expected_policyid: str
@@ -38,7 +47,7 @@ class PolicyIdVerification:
 
     def format_text(self) -> str:
         return (
-            f"policyid={self.expected_policyid} status={self.status} "
+            f"policyid={self.expected_policyid} status={self.status.value} "
             f"window={self.time_window.format_text()} url={self.query_url} "
             f"marker={self.marker!r} observed={list(self.observed_policyids)!r} "
             f"reason={self.reason!r}"
@@ -106,7 +115,7 @@ def verify_policyid(
             "can be checked manually on the internal Splunk platform."
         )
         return PolicyIdVerification(
-            status="skipped",
+            status=VerificationStatus.SKIPPED,
             time_window=time_window,
             query_url=target_url,
             expected_policyid=expected_policyid,
@@ -120,9 +129,9 @@ def verify_policyid(
         str(value) for value in adapter(marker, expected_policyid, time_window)
     )
     if expected_policyid in observed:
-        status, reason = "passed", ""
+        status, reason = VerificationStatus.PASSED, ""
     else:
-        status = "failed"
+        status = VerificationStatus.FAILED
         reason = (
             f"expected Policy ID {expected_policyid!r} was not observed for "
             f"marker {marker!r} within {time_window.format_text()} "

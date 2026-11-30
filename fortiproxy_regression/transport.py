@@ -4,6 +4,8 @@ import os
 import re
 import socket
 import ssl
+from contextlib import contextmanager
+from dataclasses import dataclass
 from email.message import Message
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -26,6 +28,83 @@ from .evidence import DownloadArtifact, Evidence, detect_file_type
 
 _CONNECT_OK = re.compile(rb"^HTTP/\d\.\d 2\d\d")
 _MAX_CONNECT_RESPONSE = 64 * 1024
+MAX_AUTH_ATTEMPTS = 8
+
+
+@dataclass(frozen=True)
+class _ConnectResult:
+    """Parsed status and headers from one raw CONNECT handshake."""
+
+    status: int | None
+    headers: dict[str, str]
+    status_line: str
+
+
+def _connect_target(case):
+    """Return the ``(host, port)`` a CONNECT tunnel must reach."""
+    target = urlsplit(case.target_url)
+    host = target.hostname
+    if not host:
+        raise ValueError(f"target has no host: {case.target_url}")
+    return host, target.port or 443
+
+
+@contextmanager
+def _connect_tunnel(case, authorization, *, strict: bool):
+    """Yield ``(raw_socket, host, parsed_response)`` for one CONNECT tunnel.
+
+    ``strict=False`` is used for challenge probing where an unreachable proxy
+    is reported as ``None``. ``strict=True`` is used for certificate reads
+    where a missing or failed tunnel must be reported as evidence error.
+    """
+    host, target_port = _connect_target(case)
+    authorization_line = (
+        f"Proxy-Authorization: {authorization}\r\n" if authorization else ""
+    )
+    try:
+        raw_socket = socket.create_connection(
+            (case.proxy_host, case.port),
+            timeout=settings.REQUEST_TIMEOUT_SECONDS,
+        )
+    except OSError:
+        if strict:
+            raise
+        yield None, host, _ConnectResult(None, {}, "")
+        return
+
+    with raw_socket:
+        raw_socket.sendall(
+            f"CONNECT {host}:{target_port} HTTP/1.1\r\nHost: {host}:{target_port}\r\n"
+            f"{authorization_line}\r\n".encode("ascii")
+        )
+        response = bytearray()
+        while b"\r\n\r\n" not in response and len(response) <= _MAX_CONNECT_RESPONSE:
+            chunk = raw_socket.recv(4096)
+            if not chunk:
+                if strict:
+                    raise RuntimeError("proxy closed the CONNECT handshake")
+                break
+            response.extend(chunk)
+            if len(response) > _MAX_CONNECT_RESPONSE:
+                if strict:
+                    raise RuntimeError("proxy CONNECT response too large")
+                break
+
+        lines = bytes(response).split(b"\r\n\r\n", 1)[0].split(b"\r\n")
+        status_line = lines[0].decode("latin-1")
+        parts = status_line.split()
+        status = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else None
+        headers = {}
+        for line in lines[1:]:
+            if b":" in line:
+                name, value = line.split(b":", 1)
+                headers[name.decode("latin-1").strip()] = (
+                    value.decode("latin-1").strip()
+                )
+        if strict:
+            if status is None or not _CONNECT_OK.match(status_line.encode("latin-1")):
+                raise RuntimeError(f"proxy CONNECT failed: {status_line}")
+        yield raw_socket, host, _ConnectResult(status, headers, status_line)
 
 
 def probe_proxy_challenge(case, authorization):
@@ -34,41 +113,17 @@ def probe_proxy_challenge(case, authorization):
     requests turns a rejected CONNECT into an exception without the
     ``Proxy-Authenticate`` header, so the challenge must be read directly.
     """
-    target = urlsplit(case.target_url)
-    host = target.hostname
-    if not host:
-        return None
-    port = target.port or 443
-    authorization_line = (
-        f"Proxy-Authorization: {authorization}\r\n" if authorization else ""
-    )
     try:
-        with socket.create_connection(
-            (case.proxy_host, case.port), timeout=settings.REQUEST_TIMEOUT_SECONDS
-        ) as raw_socket:
-            raw_socket.sendall(
-                f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n"
-                f"{authorization_line}\r\n".encode("ascii")
-            )
-            response = bytearray()
-            while b"\r\n\r\n" not in response and len(response) <= _MAX_CONNECT_RESPONSE:
-                chunk = raw_socket.recv(4096)
-                if not chunk:
-                    break
-                response.extend(chunk)
+        with _connect_tunnel(case, authorization, strict=False) as (
+            _socket,
+            _host,
+            response,
+        ):
+            if response.status is None:
+                return None
+            return response.status, response.headers
     except OSError:
         return None
-
-    lines = bytes(response).split(b"\r\n\r\n", 1)[0].split(b"\r\n")
-    parts = lines[0].decode("latin-1").split()
-    if len(parts) < 2 or not parts[1].isdigit():
-        return None
-    headers = {}
-    for line in lines[1:]:
-        if b":" in line:
-            name, value = line.split(b":", 1)
-            headers[name.decode("latin-1").strip()] = value.decode("latin-1").strip()
-    return int(parts[1]), headers
 
 
 def collect_evidence(
@@ -83,6 +138,7 @@ def collect_evidence(
         node=case.node,
         port=case.port,
         target_url=case.target_url,
+        expected_auth_mode=case.auth_mode,
     )
     if case.auth_mode is None:
         return _collect_non_auth(case, evidence)
@@ -97,16 +153,13 @@ def collect_evidence(
         evidence.error = str(error)
         return evidence
 
-    for attempt in range(2):
+    for _attempt in range(MAX_AUTH_ATTEMPTS):
         response = exchange.request(case, authorization)
         if response.status_code != 407:
             evidence.auth_mode = mode
             _apply_response(evidence, response)
             if response.error:
                 evidence.error = response.error
-            return evidence
-        if attempt == 1:
-            evidence.error = f"proxy rejected {mode} authentication with HTTP 407"
             return evidence
         try:
             fallback = authenticator.fallback_authorization(
@@ -120,6 +173,10 @@ def collect_evidence(
             return evidence
         mode, authorization = fallback
 
+    evidence.error = (
+        f"proxy rejected {mode} authentication with HTTP 407 after "
+        f"{MAX_AUTH_ATTEMPTS} attempts"
+    )
     return evidence
 
 
@@ -142,6 +199,7 @@ def collect_download_evidence(
         port=case.port,
         target_url=case.target_url,
         auth_mode=case.auth_mode,
+        expected_auth_mode=case.auth_mode,
     )
     if downloader is None:
         if case.auth_mode is None:
@@ -250,8 +308,7 @@ def _find_pdf_url(page_html: str, page_url: str) -> str | None:
 
 def _proxy_downloader(case: settings.CaseTarget):
     """Return a GET callable bound to the case's explicit proxy."""
-    proxy_url = f"http://{case.proxy_host}:{case.port}"
-    proxies = {"http": proxy_url, "https": proxy_url}
+    proxies = settings.proxy_proxies(case)
 
     def _get(url):
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -291,8 +348,10 @@ def _authenticated_downloader(case, exchange, authenticator, on_mode=None):
 
     def _get(url):
         nonlocal mode, authorization
-        response = exchange.request(case, authorization, url=url)
-        if response.status_code == 407:
+        for _attempt in range(MAX_AUTH_ATTEMPTS):
+            response = exchange.request(case, authorization, url=url)
+            if response.status_code != 407:
+                return response
             try:
                 fallback = authenticator.fallback_authorization(
                     case, response.headers.get("Proxy-Authenticate", "")
@@ -308,11 +367,10 @@ def _authenticated_downloader(case, exchange, authenticator, on_mode=None):
             mode, authorization = fallback
             if on_mode is not None:
                 on_mode(mode)
-            response = exchange.request(case, authorization, url=url)
-            if response.status_code == 407:
-                response.error = (
-                    f"proxy rejected {mode} authentication with HTTP 407"
-                )
+        response.error = (
+            f"proxy rejected {mode} authentication with HTTP 407 after "
+            f"{MAX_AUTH_ATTEMPTS} attempts"
+        )
         return response
 
     return _get
@@ -339,8 +397,7 @@ def _download_filename(url: str, headers: dict[str, str]) -> str:
 
 def _collect_non_auth(case: settings.CaseTarget, evidence: Evidence) -> Evidence:
     """Existing Non-authenticated Proxy Port path (ticket 01)."""
-    proxy_url = f"http://{case.proxy_host}:{case.port}"
-    proxies = {"http": proxy_url, "https": proxy_url}
+    proxies = settings.proxy_proxies(case)
 
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     try:
@@ -359,10 +416,16 @@ def _collect_non_auth(case: settings.CaseTarget, evidence: Evidence) -> Evidence
     evidence.body_excerpt = response.text[: settings.BODY_EXCERPT_CHARS]
     evidence.final_url = response.url
 
+    rule = settings.CASE_RULES_BY_ID[case.case_id]
     try:
-        issuer = fetch_leaf_issuer(case)
-        evidence.certificate_issuer = issuer
-        evidence.certificate_chain_issuers = (issuer,)
+        if rule.requires_full_chain:
+            chain = tuple(fetch_certificate_chain(case))
+            if not chain:
+                raise RuntimeError("complete peer certificate chain unavailable")
+        else:
+            chain = (fetch_leaf_issuer(case),)
+        evidence.certificate_issuer = chain[0]
+        evidence.certificate_chain_issuers = chain
     except (OSError, ssl.SSLError, ValueError, RuntimeError) as error:
         evidence.error = f"certificate issuer unavailable: {error}"
     return evidence
@@ -375,10 +438,14 @@ def _apply_response(evidence: Evidence, response: ProxyResponse) -> None:
     evidence.body_excerpt = response.body[: settings.BODY_EXCERPT_CHARS]
     evidence.final_url = response.final_url
     evidence.certificate_issuer = response.certificate_issuer
+    rule = settings.CASE_RULES_BY_ID.get(evidence.case_id)
+    requires_full_chain = rule is not None and rule.requires_full_chain
     chain = response.certificate_chain_issuers
-    if not chain and response.certificate_issuer:
+    if not chain and response.certificate_issuer and not requires_full_chain:
         chain = (response.certificate_issuer,)
     evidence.certificate_chain_issuers = chain
+    if requires_full_chain and not chain:
+        evidence.error = evidence.error or "complete peer certificate chain unavailable"
 
 
 class AuthenticatedProxyAdapter(HTTPAdapter):
@@ -397,9 +464,12 @@ class AuthenticatedProxyAdapter(HTTPAdapter):
 class RequestsProxyExchange:
     """Live proxy exchange using an explicitly configured (node, port)."""
 
-    def __init__(self, session_factory=None, challenge_probe=None):
+    def __init__(
+        self, session_factory=None, challenge_probe=None, chain_provider=None
+    ):
         self._session_factory = session_factory or requests.Session
         self._challenge_probe = challenge_probe or probe_proxy_challenge
+        self._chain_provider = chain_provider or fetch_certificate_chain
 
     def request(self, case, authorization, url=None):
         request_url = url or case.target_url
@@ -417,8 +487,7 @@ class RequestsProxyExchange:
         adapter = AuthenticatedProxyAdapter(authorization)
         session.mount("http://", adapter)
         session.mount("https://", adapter)
-        proxy_url = f"http://{case.proxy_host}:{case.port}"
-        proxies = {"http": proxy_url, "https": proxy_url}
+        proxies = settings.proxy_proxies(case)
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         try:
             response = session.get(
@@ -436,15 +505,23 @@ class RequestsProxyExchange:
                 error=f"HTTP request failed: {error}",
             )
 
+        rule = settings.CASE_RULES_BY_ID[case.case_id]
+        chain = ()
         try:
-            der = getattr(response, "peercert", None)
-            issuer = (
-                _issuer_from_der(der)
-                if der
-                else fetch_leaf_issuer(case, proxy_authorization=authorization)
-            )
+            if rule.requires_full_chain:
+                chain = tuple(self._chain_provider(case, authorization) or ())
+                if not chain:
+                    raise RuntimeError("complete peer certificate chain unavailable")
+            else:
+                der = getattr(response, "peercert", None)
+                issuer = (
+                    _issuer_from_der(der)
+                    if der
+                    else fetch_leaf_issuer(case, proxy_authorization=authorization)
+                )
+                chain = (issuer,) if issuer else ()
         except (OSError, ssl.SSLError, ValueError, RuntimeError) as error:
-            issuer = None
+            chain = ()
             error_text = f"certificate issuer unavailable: {error}"
         else:
             error_text = None
@@ -454,57 +531,66 @@ class RequestsProxyExchange:
             body=response.text,
             final_url=response.url,
             content=getattr(response, "content", b"") or b"",
-            certificate_issuer=issuer,
+            certificate_issuer=chain[0] if chain else None,
+            certificate_chain_issuers=chain,
             error=error_text,
         )
+
+
+def fetch_certificate_chain(
+    case: settings.CaseTarget, proxy_authorization: str | None = None
+) -> tuple[str, ...]:
+    """Return every served certificate issuer through a raw CONNECT tunnel.
+
+    A missing chain is an explicit failure: callers must never degrade to the
+    leaf issuer and silently accept a bypass case.
+    """
+    with _connect_tunnel(case, proxy_authorization, strict=True) as (
+        raw_socket,
+        host,
+        _response,
+    ):
+        chain = tuple(_openssl_chain_issuers(raw_socket, host))
+    if not chain:
+        raise RuntimeError("complete peer certificate chain unavailable")
+    return chain
 
 
 def fetch_leaf_issuer(
     case: settings.CaseTarget, proxy_authorization: str | None = None
 ) -> str:
     """Return the common name of the leaf certificate issuer via CONNECT."""
-    target = urlsplit(case.target_url)
-    host = target.hostname
-    port = target.port or 443
-    if not host:
-        raise ValueError(f"target has no host: {case.target_url}")
+    return fetch_certificate_chain(case, proxy_authorization)[0]
 
-    authorization = (
-        f"Proxy-Authorization: {proxy_authorization}\r\n"
-        if proxy_authorization
-        else ""
+
+def _openssl_chain_issuers(raw_socket, host: str) -> tuple[str, ...]:
+    """Read the full peer chain from a connected socket with pyOpenSSL."""
+    try:
+        from OpenSSL import SSL
+    except ImportError as error:  # pragma: no cover - depends on install state
+        raise RuntimeError(
+            "pyOpenSSL is required to read the complete peer certificate chain"
+        ) from error
+
+    context = SSL.Context(SSL.SSLv23_METHOD)
+    context.set_verify(SSL.VERIFY_NONE, lambda *_args: True)
+    connection = SSL.Connection(context, raw_socket)
+    connection.set_tlsext_host_name(host.encode("idna"))
+    connection.set_connect_state()
+    connection.do_handshake()
+    served_chain = connection.get_peer_cert_chain() or ()
+    return tuple(_issuer_from_x509(certificate) for certificate in served_chain)
+
+
+def _issuer_from_x509(certificate) -> str:
+    """Return the issuer common name of one pyOpenSSL certificate."""
+    certificate_cryptography = certificate.to_cryptography()
+    common_names = certificate_cryptography.issuer.get_attributes_for_oid(
+        NameOID.COMMON_NAME
     )
-    with socket.create_connection(
-        (case.proxy_host, case.port), timeout=settings.REQUEST_TIMEOUT_SECONDS
-    ) as raw_socket:
-        raw_socket.sendall(
-            f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n"
-            f"{authorization}\r\n".encode("ascii")
-        )
-        response = bytearray()
-        while b"\r\n\r\n" not in response:
-            chunk = raw_socket.recv(4096)
-            if not chunk:
-                raise RuntimeError("proxy closed the CONNECT handshake")
-            response.extend(chunk)
-            if len(response) > _MAX_CONNECT_RESPONSE:
-                raise RuntimeError("proxy CONNECT response too large")
-
-        status_line = bytes(response).split(b"\r\n", 1)[0]
-        if not _CONNECT_OK.match(status_line):
-            raise RuntimeError(
-                f"proxy CONNECT failed: {status_line.decode('latin-1')}"
-            )
-
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        with context.wrap_socket(raw_socket, server_hostname=host) as tls_socket:
-            der_certificate = tls_socket.getpeercert(binary_form=True)
-            if not der_certificate:
-                raise RuntimeError("no served certificate in TLS handshake")
-
-    return _issuer_from_der(der_certificate)
+    if common_names:
+        return " | ".join(str(name.value) for name in common_names)
+    return certificate_cryptography.issuer.rfc4514_string()
 
 
 def _issuer_from_der(der_certificate: bytes) -> str:

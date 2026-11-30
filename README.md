@@ -31,7 +31,9 @@ set FRT_RUN_ID=<unique-run-id>
 .venv\Scripts\python.exe -m pytest -m live
 ```
 
-- 凭据也可以通过 Windows 凭据管理器提供（`FORTIPROXY_CREDENTIAL_TARGET`）；仓库不保存密码。
+- 凭据也可以通过 Windows 凭据管理器提供（`FORTIPROXY_CREDENTIAL_TARGET`）；仓库不保存密码。Negotiate/Kerberos 会按 `407 Proxy-Authenticate: Negotiate <token>` 多步生成后续 token，仍可在代理要求 Basic 时回退。
+- Bypass 断言读取完整 peer chain；无法取得完整链时显式失败，不会按叶证书静默通过。
 - 未设置 `FRT_SPLUNK_ENABLED` 时 Policy ID 断言跳过，报告列出手工查询所需的时间窗、URL 和期望 Policy ID。
+- 启用 Splunk 时通过 `FRT_SPLUNK_ADAPTER=module:callable` 绑定内部查询函数，签名为 `callable(marker, policyid, time_window)`；也可在代码中调用 `register_policyid_adapter()`。未绑定且启用时会报清晰错误，不会猜测内部包 API。
 - 默认顺序执行（`FRT_CONCURRENCY=1`）。Splunk 验证开启时设置 `FRT_CONCURRENCY>1` 会在收集用例前报错拒绝；只有关闭 Splunk 验证才允许并发。
 - 下载内容只在内存中校验 magic bytes，不会执行。

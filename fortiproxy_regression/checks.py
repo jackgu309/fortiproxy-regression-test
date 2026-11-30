@@ -24,26 +24,12 @@ def assert_ssl_interception(evidence: Evidence, expected_issuer: str) -> None:
         )
 
 
-def _case_target_for(evidence: Evidence):
-    """Return the case target matching evidence, or None."""
-    for target in settings.CASE_TARGETS_BY_ID.get(evidence.case_id, ()):
-        if (target.node, target.port) == (evidence.node, evidence.port):
-            return target
-    return None
-
-
 def check_ssl_interception_bypass_case(evidence: Evidence) -> None:
     """Accept only a served chain that contains no Inspection CA."""
-    case = _case_target_for(evidence)
-    if case is None:
+    if evidence.expected_auth_mode and not evidence.auth_mode:
         raise AssertionError(
-            f"unexpected case target in evidence: {evidence.case_id} "
-            f"({evidence.node}, {evidence.port})"
-        )
-    if case.auth_mode and not evidence.auth_mode:
-        raise AssertionError(
-            f"case {evidence.case_id} requires {case.auth_mode} proxy auth, "
-            f"but evidence has no auth_mode: {evidence.format_text()}"
+            f"case {evidence.case_id} requires {evidence.expected_auth_mode} proxy "
+            f"auth, but evidence has no auth_mode: {evidence.format_text()}"
         )
     if evidence.error:
         raise AssertionError(
@@ -120,7 +106,13 @@ def check_blocked_filtering_case(evidence: Evidence) -> None:
 
 
 def check_bad_category_case(evidence: Evidence) -> None:
-    """Accept only evidence that observes a Blocked Response."""
+    """Accept a Blocked Response only for the bad-category case itself."""
+    rule = settings.CASE_RULES_BY_ID.get(evidence.case_id)
+    if rule is None or rule.assertion is not settings.AssertionKind.BAD_CATEGORY:
+        raise AssertionError(
+            f"case {evidence.case_id} is not a bad category case: "
+            f"{evidence.format_text()}"
+        )
     check_blocked_filtering_case(evidence)
 
 
@@ -197,19 +189,17 @@ def check_pdf_download_case(evidence: Evidence) -> None:
 
 
 def check_ssl_interception_case(evidence: Evidence) -> None:
-    """Verify SSL Interception evidence against the Inspection CA for its node."""
-    try:
-        case = settings.case_target(evidence.case_id, evidence.node, evidence.port)
-    except (KeyError, ValueError) as error:
-        raise AssertionError(str(error)) from error
-    expected_issuer = settings.INSPECTION_CA_BY_NODE.get(evidence.node)
-    if expected_issuer is None:
-        raise AssertionError(f"no Inspection CA configured for node {evidence.node!r}")
-
-    if case.auth_mode and not evidence.auth_mode:
+    """Verify SSL Interception evidence against the issuer recorded with it."""
+    expected_issuer = evidence.expected_issuer
+    if not expected_issuer:
         raise AssertionError(
-            f"case {evidence.case_id} requires {case.auth_mode} proxy auth, "
-            f"but evidence has no auth_mode: {evidence.format_text()}"
+            f"case {evidence.case_id} has no expected Inspection CA in evidence"
+        )
+
+    if evidence.expected_auth_mode and not evidence.auth_mode:
+        raise AssertionError(
+            f"case {evidence.case_id} requires {evidence.expected_auth_mode} proxy "
+            f"auth, but evidence has no auth_mode: {evidence.format_text()}"
         )
 
     if evidence.status_code is None or not 200 <= evidence.status_code < 400:
@@ -256,3 +246,17 @@ def check_policyid_case(
     )
     evidence.policyid_verification = result
     return result
+
+
+ASSERTIONS_BY_KIND = {
+    settings.AssertionKind.SSL_INTERCEPTION: check_ssl_interception_case,
+    settings.AssertionKind.BYPASS: check_ssl_interception_bypass_case,
+    settings.AssertionKind.ALLOWED_FILTERING: check_allowed_filtering_case,
+    settings.AssertionKind.BLOCKED_FILTERING: check_blocked_filtering_case,
+    settings.AssertionKind.BAD_CATEGORY: check_bad_category_case,
+    settings.AssertionKind.BANNED_FILE: check_banned_file_case,
+    settings.AssertionKind.DOWNLOAD_MSI: lambda evidence: check_download_success_case(
+        evidence, ".msi", "msi"
+    ),
+    settings.AssertionKind.PDF_DOWNLOAD: check_pdf_download_case,
+}

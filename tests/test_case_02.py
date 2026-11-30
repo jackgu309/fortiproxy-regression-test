@@ -296,6 +296,8 @@ def test_authenticated_case_rejects_evidence_without_auth_mode(record_evidence):
         status_code=200,
         final_url=CASE.target_url,
         certificate_issuer=ISSUER,
+        expected_issuer=ISSUER,
+        expected_auth_mode=settings.AUTH_MODE_NEGOTIATE,
     )
     record_evidence(evidence)
 

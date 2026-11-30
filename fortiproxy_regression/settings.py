@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import Enum
 
 from .policyid import TimeWindow
 
@@ -105,8 +106,15 @@ BLOCKED_RESPONSE_KEYWORDS = (
 )
 BLOCKED_RESPONSE_STATUS_CODES = frozenset({403})
 
-AUTH_MODE_NEGOTIATE = "negotiate"
-AUTH_MODE_BASIC = "basic"
+class AuthMode(str, Enum):
+    """Proxy authentication schemes understood by the runner."""
+
+    NEGOTIATE = "negotiate"
+    BASIC = "basic"
+
+
+AUTH_MODE_NEGOTIATE = AuthMode.NEGOTIATE
+AUTH_MODE_BASIC = AuthMode.BASIC
 PROXY_AUTH_MODE_ENV = "FORTIPROXY_AUTH_MODE"
 PROXY_USERNAME_ENV = "FORTIPROXY_PROXY_USERNAME"
 PROXY_PASSWORD_ENV = "FORTIPROXY_PROXY_PASSWORD"
@@ -129,6 +137,7 @@ BODY_EXCERPT_CHARS = 2000
 DEFAULT_SPLUNK_TIME_WINDOW_MINUTES = 5
 SPLUNK_ENABLED_ENV = "FRT_SPLUNK_ENABLED"
 SPLUNK_TIME_WINDOW_MINUTES_ENV = "FRT_SPLUNK_TIME_WINDOW_MINUTES"
+SPLUNK_ADAPTER_ENV = "FRT_SPLUNK_ADAPTER"
 RUN_ID_ENV = "FRT_RUN_ID"
 CONCURRENCY_ENV = "FRT_CONCURRENCY"
 DEFAULT_CONCURRENCY = 1
@@ -225,8 +234,50 @@ class CaseTarget:
     proxy_host: str
     port: int
     target_url: str
-    auth_mode: str | None = None
+    auth_mode: AuthMode | None = None
     expected_policyid: str | None = None
+
+
+class AssertionKind(str, Enum):
+    """The single observable rule a case asserts."""
+
+    SSL_INTERCEPTION = "ssl-interception"
+    BYPASS = "bypass"
+    ALLOWED_FILTERING = "allowed-filtering"
+    BLOCKED_FILTERING = "blocked-filtering"
+    BAD_CATEGORY = "bad-category"
+    BANNED_FILE = "banned-file"
+    DOWNLOAD_MSI = "download-msi"
+    PDF_DOWNLOAD = "pdf-download"
+
+
+class OfflineKind(str, Enum):
+    """How offline evidence is fabricated for a case."""
+
+    PLAIN = "plain"
+    SSL_INTERCEPTION = "ssl-interception"
+    BYPASS = "bypass"
+    BLOCKED = "blocked"
+    MSI = "msi"
+    PDF = "pdf"
+
+
+class CollectorKind(str, Enum):
+    """Which live collector a case uses."""
+
+    HTTP = "http"
+    DOWNLOAD = "download"
+
+
+@dataclass(frozen=True)
+class CaseRule:
+    """One case's assertion and evidence-building policy."""
+
+    assertion: AssertionKind
+    offline: OfflineKind
+    collector: CollectorKind = CollectorKind.HTTP
+    expect_inspection_ca: bool = True
+    requires_full_chain: bool = False
 
 
 SSL_INTERCEPTION_CASE_01 = CaseTarget(
@@ -306,7 +357,7 @@ DOWNLOAD_CASE_IDS = frozenset(
 
 
 def _ssl_interception_target(
-    case_id: str, node: str, port: int, auth_mode: str | None = None
+    case_id: str, node: str, port: int, auth_mode: AuthMode | None = None
 ) -> CaseTarget:
     return CaseTarget(
         case_id=case_id,
@@ -352,10 +403,15 @@ SSL_INTERCEPTION_CASE_TARGETS = {
 }
 
 
-def _user_proxy_targets(
-    case_id: str, target_url: str, *, auth_ports=(USER_PROXY_AUTH_PORT,)
+def _proxy_targets(
+    case_id: str,
+    target_url: str,
+    *,
+    nodes: tuple[str, ...],
+    ports: tuple[int, ...],
+    auth_port: int,
 ) -> tuple[CaseTarget, ...]:
-    """Expand one case across every User Proxy node and port."""
+    """Expand one case across a proxy group's nodes and ports."""
     return tuple(
         CaseTarget(
             case_id=case_id,
@@ -363,28 +419,32 @@ def _user_proxy_targets(
             proxy_host=PROXY_HOST_BY_NODE[node],
             port=port,
             target_url=target_url,
-            auth_mode=AUTH_MODE_NEGOTIATE if port in auth_ports else None,
+            auth_mode=AUTH_MODE_NEGOTIATE if port == auth_port else None,
         )
-        for node in USER_PROXY_NODES
-        for port in USER_PROXY_PORTS
+        for node in nodes
+        for port in ports
     )
 
 
-def _app_proxy_targets(
-    case_id: str, target_url: str, *, auth_ports=(APP_PROXY_AUTH_PORT,)
-) -> tuple[CaseTarget, ...]:
+def _user_proxy_targets(case_id: str, target_url: str) -> tuple[CaseTarget, ...]:
+    """Expand one case across every User Proxy node and port."""
+    return _proxy_targets(
+        case_id,
+        target_url,
+        nodes=USER_PROXY_NODES,
+        ports=USER_PROXY_PORTS,
+        auth_port=USER_PROXY_AUTH_PORT,
+    )
+
+
+def _app_proxy_targets(case_id: str, target_url: str) -> tuple[CaseTarget, ...]:
     """Expand one case across every App Proxy node and port."""
-    return tuple(
-        CaseTarget(
-            case_id=case_id,
-            node=node,
-            proxy_host=PROXY_HOST_BY_NODE[node],
-            port=port,
-            target_url=target_url,
-            auth_mode=AUTH_MODE_NEGOTIATE if port in auth_ports else None,
-        )
-        for node in APP_PROXY_NODES
-        for port in APP_PROXY_PORTS
+    return _proxy_targets(
+        case_id,
+        target_url,
+        nodes=APP_PROXY_NODES,
+        ports=APP_PROXY_PORTS,
+        auth_port=APP_PROXY_AUTH_PORT,
     )
 
 
@@ -433,6 +493,64 @@ CASE_TARGETS_BY_ID = {
     CASE_12_BANNED_FILE_BLOCK_APP: BANNED_FILE_APP_TARGETS,
 }
 
+# One rule per case: adding a case only needs a target group here plus its
+# rule. Executor, offline evidence and assertions dispatch from this mapping.
+CASE_RULES_BY_ID = {
+    CASE_01_SSL_INTERCEPTION_NON_AUTH: CaseRule(
+        AssertionKind.SSL_INTERCEPTION, OfflineKind.SSL_INTERCEPTION
+    ),
+    CASE_02_SSL_INTERCEPTION_AUTH: CaseRule(
+        AssertionKind.SSL_INTERCEPTION, OfflineKind.SSL_INTERCEPTION
+    ),
+    CASE_SSL_INTERCEPTION_APP: CaseRule(
+        AssertionKind.SSL_INTERCEPTION, OfflineKind.SSL_INTERCEPTION
+    ),
+    CASE_04_SSL_INTERCEPTION_BYPASS: CaseRule(
+        AssertionKind.BYPASS,
+        OfflineKind.BYPASS,
+        expect_inspection_ca=False,
+        requires_full_chain=True,
+    ),
+    CASE_04_CATEGORY_FILTERING_GOOD: CaseRule(
+        AssertionKind.ALLOWED_FILTERING, OfflineKind.PLAIN
+    ),
+    CASE_05_CATEGORY_FILTERING_BAD: CaseRule(
+        AssertionKind.BAD_CATEGORY, OfflineKind.BLOCKED
+    ),
+    CASE_06_CUSTOMIZED_ALLOWLIST_USER: CaseRule(
+        AssertionKind.ALLOWED_FILTERING, OfflineKind.PLAIN
+    ),
+    CASE_06_CUSTOMIZED_ALLOWLIST_APP: CaseRule(
+        AssertionKind.ALLOWED_FILTERING, OfflineKind.PLAIN
+    ),
+    CASE_07_CUSTOMIZED_BLOCKLIST_USER: CaseRule(
+        AssertionKind.BLOCKED_FILTERING, OfflineKind.BLOCKED
+    ),
+    CASE_08_CUSTOMIZED_BLOCKLIST_APP: CaseRule(
+        AssertionKind.BLOCKED_FILTERING, OfflineKind.BLOCKED
+    ),
+    CASE_09_BANNED_FILE_BLOCK: CaseRule(
+        AssertionKind.BANNED_FILE,
+        OfflineKind.BLOCKED,
+        collector=CollectorKind.DOWNLOAD,
+    ),
+    CASE_10_BANNED_FILE_EXCEPTION: CaseRule(
+        AssertionKind.DOWNLOAD_MSI,
+        OfflineKind.MSI,
+        collector=CollectorKind.DOWNLOAD,
+    ),
+    CASE_11_NOT_BANNED_FILE: CaseRule(
+        AssertionKind.PDF_DOWNLOAD,
+        OfflineKind.PDF,
+        collector=CollectorKind.DOWNLOAD,
+    ),
+    CASE_12_BANNED_FILE_BLOCK_APP: CaseRule(
+        AssertionKind.BANNED_FILE,
+        OfflineKind.BLOCKED,
+        collector=CollectorKind.DOWNLOAD,
+    ),
+}
+
 # Convenience view for single-target callers; matrix-aware code uses
 # CASE_TARGETS_BY_ID so every (node, port) endpoint stays addressable.
 CASES = {
@@ -440,12 +558,47 @@ CASES = {
 }
 
 
-def case_target(case_id: str, node: str, port: int) -> CaseTarget:
-    """Resolve one case to its explicitly configured (node, port) target."""
+def proxy_proxies(case: CaseTarget) -> dict[str, str]:
+    """Return the requests proxy mapping for one explicit proxy endpoint."""
+    proxy_url = f"http://{case.proxy_host}:{case.port}"
+    return {"http": proxy_url, "https": proxy_url}
+
+
+def resolve_case_target(
+    case_id: str | CaseTarget, node: str | None = None, port: int | None = None
+) -> CaseTarget:
+    """Resolve a case endpoint from either a CaseTarget or case/node/port."""
+    supplied = None
+    if isinstance(case_id, CaseTarget):
+        supplied = case_id
+        if node is not None and node != supplied.node:
+            raise ValueError(
+                f"case target node is {supplied.node!r}, not {node!r}"
+            )
+        if port is not None and port != supplied.port:
+            raise ValueError(
+                f"case target port is {supplied.port}, not {port}"
+            )
+        case_id = supplied.case_id
+    if case_id is None:
+        raise KeyError("unknown case id: None")
     targets = CASE_TARGETS_BY_ID.get(case_id)
     if not targets:
         raise KeyError(f"unknown case id: {case_id}")
-    matches = [target for target in targets if (target.node, target.port) == (node, port)]
+    if supplied is not None:
+        if supplied not in targets:
+            raise ValueError(
+                f"case {case_id} does not target "
+                f"({supplied.node}, {supplied.port})"
+            )
+        return supplied
+    if node is None and port is None:
+        return targets[0]
+    matches = [
+        target
+        for target in targets
+        if (target.node, target.port) == (node, port)
+    ]
     if not matches:
         available = ", ".join(
             f"({target.node}, {target.port})" for target in targets
@@ -455,6 +608,11 @@ def case_target(case_id: str, node: str, port: int) -> CaseTarget:
             f"available endpoints: {available}"
         )
     return matches[0]
+
+
+def case_target(case_id: str, node: str, port: int) -> CaseTarget:
+    """Resolve one case to its explicitly configured (node, port) target."""
+    return resolve_case_target(case_id, node, port)
 
 
 # Policy IDs recorded in index fortinet_proxy for the regression cases.

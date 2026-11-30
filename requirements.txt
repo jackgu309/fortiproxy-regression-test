@@ -1,5 +1,7 @@
 beautifulsoup4==4.15.0
 cryptography==50.0.2
+pyOpenSSL==26.4.0
+pywin32==312
 pytest==9.2.0
 pytest-html==4.2.0
 requests==2.34.2

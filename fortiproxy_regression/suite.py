@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from urllib.parse import urljoin
 
 from . import checks, settings
-from .evidence import MAGIC_PREFIX_BY_TYPE, DownloadArtifact, Evidence
+from .evidence import MAGIC_PREFIX_BY_TYPE, DownloadArtifact, Evidence, FileType
 from .policyid import PolicyIdVerification
 
 SCENARIO_SSL_INTERCEPTION_USER = "scenario-01-ssl-interception-user"
@@ -20,23 +20,6 @@ SCENARIO_BANNED_FILE_USER = "scenario-10-banned-file-user"
 SCENARIO_BANNED_FILE_EXCEPTION = "scenario-11-banned-file-exception"
 SCENARIO_NOT_BANNED_FILE = "scenario-12-not-banned-file"
 SCENARIO_BANNED_FILE_APP = "scenario-13-banned-file-app"
-
-SCENARIO_IDS = (
-    SCENARIO_SSL_INTERCEPTION_USER,
-    SCENARIO_SSL_INTERCEPTION_APP,
-    SCENARIO_SSL_INTERCEPTION_BYPASS,
-    SCENARIO_CATEGORY_GOOD,
-    SCENARIO_CATEGORY_BAD,
-    SCENARIO_ALLOWLIST_USER,
-    SCENARIO_ALLOWLIST_APP,
-    SCENARIO_BLOCKLIST_USER,
-    SCENARIO_BLOCKLIST_APP,
-    SCENARIO_BANNED_FILE_USER,
-    SCENARIO_BANNED_FILE_EXCEPTION,
-    SCENARIO_NOT_BANNED_FILE,
-    SCENARIO_BANNED_FILE_APP,
-)
-
 
 SCENARIO_CASE_IDS = {
     SCENARIO_SSL_INTERCEPTION_USER: (
@@ -57,66 +40,40 @@ SCENARIO_CASE_IDS = {
     SCENARIO_BANNED_FILE_APP: (settings.CASE_12_BANNED_FILE_BLOCK_APP,),
 }
 
-SCENARIO_ID_BY_CASE_ID = {
-    case_id: scenario_id
-    for scenario_id, case_ids in SCENARIO_CASE_IDS.items()
-    for case_id in case_ids
-}
-
 OFFLINE_BYPASS_ISSUER = "DigiCert Basic OV G2 TLS CN RSA4096 SHA256 2022 CA1"
 OFFLINE_PDF_PATH = "/downloads/fortiproxy-7.6.6.pdf"
 OFFLINE_MSI_FILENAME = "PasswareKitAgent_64bit_Setup.msi"
 OFFLINE_PDF_FILENAME = "fortiproxy-7.6.6.pdf"
 
-SSL_INTERCEPTION_CASE_IDS = frozenset(
-    {
-        settings.CASE_01_SSL_INTERCEPTION_NON_AUTH,
-        settings.CASE_02_SSL_INTERCEPTION_AUTH,
-        settings.CASE_SSL_INTERCEPTION_APP,
-    }
-)
-ALLOWED_FILTERING_CASE_IDS = frozenset(
-    {
-        settings.CASE_04_CATEGORY_FILTERING_GOOD,
-        settings.CASE_06_CUSTOMIZED_ALLOWLIST_USER,
-        settings.CASE_06_CUSTOMIZED_ALLOWLIST_APP,
-    }
-)
-BLOCKED_FILTERING_CASE_IDS = frozenset(
-    {
-        settings.CASE_05_CATEGORY_FILTERING_BAD,
-        settings.CASE_07_CUSTOMIZED_BLOCKLIST_USER,
-        settings.CASE_08_CUSTOMIZED_BLOCKLIST_APP,
-    }
-)
-BANNED_FILE_CASE_IDS = frozenset(
-    {
-        settings.CASE_09_BANNED_FILE_BLOCK,
-        settings.CASE_12_BANNED_FILE_BLOCK_APP,
-    }
-)
-
-
 def scenario_ids() -> tuple[str, ...]:
-    """Return the 13 canonical scenarios in source-document order."""
-    return SCENARIO_IDS
+    """Return canonical scenarios derived from the scenario/case mapping."""
+    ids = tuple(SCENARIO_CASE_IDS)
+    if len(ids) != len(set(ids)):
+        raise ValueError("scenario ids must be unique")
+    return ids
 
 
 def scenario_for_case(case_id: str) -> str:
-    """Return the canonical scenario that owns an internal case identifier."""
-    return SCENARIO_ID_BY_CASE_ID[case_id]
+    """Return the one canonical scenario that owns ``case_id``."""
+    owners = [
+        scenario_id
+        for scenario_id, case_ids in SCENARIO_CASE_IDS.items()
+        if case_id in case_ids
+    ]
+    if len(owners) != 1:
+        raise KeyError(f"case {case_id!r} belongs to {len(owners)} scenarios")
+    return owners[0]
 
 
 def iter_case_targets() -> Iterator[settings.CaseTarget]:
     """Yield every case endpoint in canonical scenario order."""
-    for scenario_id in SCENARIO_IDS:
+    for scenario_id in scenario_ids():
         for case_id in SCENARIO_CASE_IDS[scenario_id]:
             yield from settings.CASE_TARGETS_BY_ID[case_id]
 
 
-def offline_collector(case: settings.CaseTarget) -> Evidence:
-    """Fabricate valid evidence for any case without network access."""
-    evidence = Evidence(
+def _plain_offline_evidence(case: settings.CaseTarget) -> Evidence:
+    return Evidence(
         case_id=case.case_id,
         node=case.node,
         port=case.port,
@@ -126,53 +83,85 @@ def offline_collector(case: settings.CaseTarget) -> Evidence:
         body_excerpt="<html>fake evidence</html>",
         final_url=case.target_url,
         auth_mode=case.auth_mode,
+        expected_auth_mode=case.auth_mode,
     )
 
-    if case.case_id in SSL_INTERCEPTION_CASE_IDS:
-        issuer = settings.INSPECTION_CA_BY_NODE[case.node]
-        evidence.certificate_issuer = issuer
-        evidence.certificate_chain_issuers = (issuer,)
-    elif case.case_id == settings.CASE_04_SSL_INTERCEPTION_BYPASS:
-        evidence.certificate_issuer = OFFLINE_BYPASS_ISSUER
-        evidence.certificate_chain_issuers = (OFFLINE_BYPASS_ISSUER,)
-    elif (
-        case.case_id in BLOCKED_FILTERING_CASE_IDS
-        or case.case_id in BANNED_FILE_CASE_IDS
-    ):
-        evidence.body_excerpt = (
-            f"<html>{settings.BLOCKED_RESPONSE_KEYWORDS[0]}: fake block</html>"
-        )
-    elif case.case_id == settings.CASE_10_BANNED_FILE_EXCEPTION:
-        content = MAGIC_PREFIX_BY_TYPE["msi"] + b" fake msi evidence"
-        evidence.headers = {
-            "content-type": "application/octet-stream",
-            "content-disposition": f'attachment; filename="{OFFLINE_MSI_FILENAME}"',
-        }
-        evidence.download = DownloadArtifact(
-            filename=OFFLINE_MSI_FILENAME,
-            extension=".msi",
-            size=len(content),
-            detected_type="msi",
-            content=content,
-            url=case.target_url,
-        )
-    elif case.case_id == settings.CASE_11_NOT_BANNED_FILE:
-        content = MAGIC_PREFIX_BY_TYPE["pdf"] + b" fake pdf evidence"
-        discovered_url = urljoin(case.target_url, OFFLINE_PDF_PATH)
-        evidence.headers = {
-            "content-type": "application/pdf",
-            "content-disposition": f'attachment; filename="{OFFLINE_PDF_FILENAME}"',
-        }
-        evidence.discovered_url = discovered_url
-        evidence.download = DownloadArtifact(
-            filename=OFFLINE_PDF_FILENAME,
-            extension=".pdf",
-            size=len(content),
-            detected_type="pdf",
-            content=content,
-            url=discovered_url,
-        )
+
+def _interception_offline_evidence(case: settings.CaseTarget) -> Evidence:
+    evidence = _plain_offline_evidence(case)
+    issuer = settings.INSPECTION_CA_BY_NODE[case.node]
+    evidence.certificate_issuer = issuer
+    evidence.certificate_chain_issuers = (issuer,)
     return evidence
+
+
+def _bypass_offline_evidence(case: settings.CaseTarget) -> Evidence:
+    evidence = _plain_offline_evidence(case)
+    evidence.certificate_issuer = OFFLINE_BYPASS_ISSUER
+    evidence.certificate_chain_issuers = (OFFLINE_BYPASS_ISSUER,)
+    return evidence
+
+
+def _blocked_offline_evidence(case: settings.CaseTarget) -> Evidence:
+    evidence = _plain_offline_evidence(case)
+    evidence.body_excerpt = (
+        f"<html>{settings.BLOCKED_RESPONSE_KEYWORDS[0]}: fake block</html>"
+    )
+    return evidence
+
+
+def _msi_offline_evidence(case: settings.CaseTarget) -> Evidence:
+    evidence = _plain_offline_evidence(case)
+    content = MAGIC_PREFIX_BY_TYPE["msi"] + b" fake msi evidence"
+    evidence.headers = {
+        "content-type": "application/octet-stream",
+        "content-disposition": f'attachment; filename="{OFFLINE_MSI_FILENAME}"',
+    }
+    evidence.download = DownloadArtifact(
+        filename=OFFLINE_MSI_FILENAME,
+        extension=".msi",
+        size=len(content),
+        detected_type=FileType.MSI,
+        content=content,
+        url=case.target_url,
+    )
+    return evidence
+
+
+def _pdf_offline_evidence(case: settings.CaseTarget) -> Evidence:
+    evidence = _plain_offline_evidence(case)
+    content = MAGIC_PREFIX_BY_TYPE["pdf"] + b" fake pdf evidence"
+    discovered_url = urljoin(case.target_url, OFFLINE_PDF_PATH)
+    evidence.headers = {
+        "content-type": "application/pdf",
+        "content-disposition": f'attachment; filename="{OFFLINE_PDF_FILENAME}"',
+    }
+    evidence.discovered_url = discovered_url
+    evidence.download = DownloadArtifact(
+        filename=OFFLINE_PDF_FILENAME,
+        extension=".pdf",
+        size=len(content),
+        detected_type=FileType.PDF,
+        content=content,
+        url=discovered_url,
+    )
+    return evidence
+
+
+OFFLINE_BUILDERS_BY_KIND = {
+    settings.OfflineKind.PLAIN: _plain_offline_evidence,
+    settings.OfflineKind.SSL_INTERCEPTION: _interception_offline_evidence,
+    settings.OfflineKind.BYPASS: _bypass_offline_evidence,
+    settings.OfflineKind.BLOCKED: _blocked_offline_evidence,
+    settings.OfflineKind.MSI: _msi_offline_evidence,
+    settings.OfflineKind.PDF: _pdf_offline_evidence,
+}
+
+
+def offline_collector(case: settings.CaseTarget) -> Evidence:
+    """Fabricate valid evidence for any case without network access."""
+    rule = settings.CASE_RULES_BY_ID[case.case_id]
+    return OFFLINE_BUILDERS_BY_KIND[rule.offline](case)
 
 
 def check_evidence(
@@ -183,22 +172,10 @@ def check_evidence(
 ) -> PolicyIdVerification | None:
     """Assert a case's observable rule, then verify its Policy ID if configured."""
     case_id = evidence.case_id
-    if case_id in SSL_INTERCEPTION_CASE_IDS:
-        checks.check_ssl_interception_case(evidence)
-    elif case_id == settings.CASE_04_SSL_INTERCEPTION_BYPASS:
-        checks.check_ssl_interception_bypass_case(evidence)
-    elif case_id in ALLOWED_FILTERING_CASE_IDS:
-        checks.check_allowed_filtering_case(evidence)
-    elif case_id in BLOCKED_FILTERING_CASE_IDS:
-        checks.check_blocked_filtering_case(evidence)
-    elif case_id in BANNED_FILE_CASE_IDS:
-        checks.check_banned_file_case(evidence)
-    elif case_id == settings.CASE_10_BANNED_FILE_EXCEPTION:
-        checks.check_download_success_case(evidence, ".msi", "msi")
-    elif case_id == settings.CASE_11_NOT_BANNED_FILE:
-        checks.check_pdf_download_case(evidence)
-    else:
+    rule = settings.CASE_RULES_BY_ID.get(case_id)
+    if rule is None:
         raise AssertionError(f"no assertion rule for case {case_id!r}")
+    checks.ASSERTIONS_BY_KIND[rule.assertion](evidence)
 
     if case_id not in settings.EXPECTED_POLICYID_BY_CASE:
         return None
