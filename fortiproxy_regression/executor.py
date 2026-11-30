@@ -25,14 +25,7 @@ def execute_case(
     through the same seam as live execution. ``exchange`` and ``authenticator``
     are the narrow injection points for offline proxy-authentication tests.
     """
-    case = settings.CASES.get(case_id)
-    if case is None:
-        raise KeyError(f"unknown case id: {case_id}")
-    if (node, port) != (case.node, case.port):
-        raise ValueError(
-            f"case {case_id} targets ({case.node}, {case.port}), "
-            f"got ({node}, {port})"
-        )
+    case = settings.case_target(case_id, node, port)
 
     if collector is None:
         from .transport import collect_evidence
