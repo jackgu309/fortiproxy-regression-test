@@ -1,0 +1,41 @@
+"""Assertions that consume only the case-executor's evidence."""
+
+from . import settings
+from .evidence import Evidence
+
+
+def assert_ssl_interception(evidence: Evidence, expected_issuer: str) -> None:
+    """Accept only evidence whose served leaf issuer is the expected CA."""
+    if evidence.error:
+        raise AssertionError(
+            f"SSL Interception on {evidence.node}: expected Inspection CA "
+            f"{expected_issuer!r}, but evidence has error {evidence.error!r}. "
+            f"Evidence: {evidence.format_text()}"
+        )
+    if evidence.certificate_issuer != expected_issuer:
+        raise AssertionError(
+            f"SSL Interception on {evidence.node}: expected Inspection CA "
+            f"{expected_issuer!r}, got {evidence.certificate_issuer!r}. "
+            f"Evidence: {evidence.format_text()}"
+        )
+
+
+def check_ssl_interception_case(evidence: Evidence) -> None:
+    """Verify the case-01 evidence against the settings for its node."""
+    case = settings.CASES.get(evidence.case_id)
+    if case is None:
+        raise AssertionError(f"unknown case id in evidence: {evidence.case_id}")
+
+    if evidence.status_code is None or not 200 <= evidence.status_code < 400:
+        raise AssertionError(
+            f"case {evidence.case_id} has no successful HTTP response: "
+            f"{evidence.format_text()}"
+        )
+    if not evidence.final_url:
+        raise AssertionError(
+            f"case {evidence.case_id} has no final URL: {evidence.format_text()}"
+        )
+
+    assert_ssl_interception(
+        evidence, settings.INSPECTION_CA_BY_NODE[case.node]
+    )
