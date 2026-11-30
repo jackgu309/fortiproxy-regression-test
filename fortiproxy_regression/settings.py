@@ -4,12 +4,23 @@ from dataclasses import dataclass
 
 CASE_01_SSL_INTERCEPTION_NON_AUTH = "case-01-ssl-interception-non-auth"
 CASE_02_SSL_INTERCEPTION_AUTH = "case-02-ssl-interception-auth"
+CASE_05_CATEGORY_FILTERING_BAD = "case-05-category-filtering-bad"
 
 SHGHUIYU01 = "shghuiyu01"
 SHGHUIYU01_PROXY_HOST = "shghuiyu01.test.com.cn"
 USER_PROXY_NON_AUTH_PORT = 9090
 USER_PROXY_AUTH_PORT = 9999
 SSL_INTERCEPTION_TARGET_URL = "https://www.baidu.com"
+BAD_CATEGORY_TARGET_URL = "https://pan.baidu.com"
+
+BLOCKED_RESPONSE_KEYWORDS = (
+    "Fortinet",
+    "FortiProxy",
+    "Web Filtering",
+    "Blocked by",
+    "Access Denied",
+)
+BLOCKED_RESPONSE_STATUS_CODES = frozenset({403})
 
 AUTH_MODE_NEGOTIATE = "negotiate"
 AUTH_MODE_BASIC = "basic"
@@ -56,7 +67,16 @@ SSL_INTERCEPTION_CASE_02 = CaseTarget(
     auth_mode=AUTH_MODE_NEGOTIATE,
 )
 
+BAD_CATEGORY_CASE_05 = CaseTarget(
+    case_id=CASE_05_CATEGORY_FILTERING_BAD,
+    node=SHGHUIYU01,
+    proxy_host=SHGHUIYU01_PROXY_HOST,
+    port=USER_PROXY_NON_AUTH_PORT,
+    target_url=BAD_CATEGORY_TARGET_URL,
+)
+
 CASES = {
     SSL_INTERCEPTION_CASE_01.case_id: SSL_INTERCEPTION_CASE_01,
     SSL_INTERCEPTION_CASE_02.case_id: SSL_INTERCEPTION_CASE_02,
+    BAD_CATEGORY_CASE_05.case_id: BAD_CATEGORY_CASE_05,
 }

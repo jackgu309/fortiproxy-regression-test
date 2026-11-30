@@ -25,7 +25,9 @@ class Evidence:
         return (
             f"case={self.case_id} node={self.node} port={self.port} "
             f"target={self.target_url} status={self.status_code} "
-            f"auth_mode={self.auth_mode!r} final_url={self.final_url!r} "
+            f"auth_mode={self.auth_mode!r} "
+            f"headers={self.headers!r} body_excerpt={self.body_excerpt!r} "
+            f"final_url={self.final_url!r} "
             f"issuer={self.certificate_issuer!r} "
             f"expected_issuer={self.expected_issuer!r} error={self.error!r}"
         )

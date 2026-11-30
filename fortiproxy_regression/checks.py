@@ -20,6 +20,34 @@ def assert_ssl_interception(evidence: Evidence, expected_issuer: str) -> None:
         )
 
 
+def is_blocked_response(evidence: Evidence) -> bool:
+    """Return True when evidence carries a configured block-page signal."""
+    if evidence.error:
+        return False
+    if evidence.status_code is None:
+        return False
+    if evidence.status_code in settings.BLOCKED_RESPONSE_STATUS_CODES:
+        return True
+    header_text = " ".join(
+        f"{name} {value}" for name, value in evidence.headers.items()
+    ).casefold()
+    body = evidence.body_excerpt.casefold()
+    response_text = f"{header_text} {body}"
+    return any(
+        keyword.casefold() in response_text
+        for keyword in settings.BLOCKED_RESPONSE_KEYWORDS
+    )
+
+
+def check_bad_category_case(evidence: Evidence) -> None:
+    """Accept only evidence that observes a Blocked Response."""
+    if not is_blocked_response(evidence):
+        raise AssertionError(
+            f"bad-category case {evidence.case_id} has no Blocked Response: "
+            f"{evidence.format_text()}"
+        )
+
+
 def check_ssl_interception_case(evidence: Evidence) -> None:
     """Verify the case-01 evidence against the settings for its node."""
     case = settings.CASES.get(evidence.case_id)
