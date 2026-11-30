@@ -5,9 +5,18 @@ from html import escape
 import pytest
 from pytest_html import extras
 
-from fortiproxy_regression.checks import check_policyid_case
+from fortiproxy_regression import settings
+from fortiproxy_regression.checks import check_policyid_case, is_blocked_response
 
 EVIDENCE_BY_NODEID = {}
+
+
+def pytest_configure(config):
+    """Reject untrustworthy run settings before tests are collected."""
+    try:
+        settings.validate_run(settings.run_settings())
+    except settings.ConcurrencyGuardError as error:
+        raise pytest.UsageError(str(error)) from error
 
 
 @pytest.fixture
@@ -36,6 +45,30 @@ def assert_policyid(record_evidence):
     return _assert
 
 
+def _evidence_report_html(evidence):
+    """Render the triage fields that must be visible in the HTML report."""
+    verification = evidence.policyid_verification
+    skipped_reason = (
+        verification.reason
+        if verification is not None and verification.status == "skipped"
+        else "none"
+    )
+    blocked_details = (
+        f"detected={is_blocked_response(evidence)} "
+        f"status={evidence.status_code} "
+        f"headers={evidence.headers!r} "
+        f"body_excerpt={evidence.body_excerpt!r}"
+    )
+    return (
+        "<pre>"
+        f"Evidence: {escape(evidence.format_text())}\n"
+        f"Observed certificate issuer: {escape(str(evidence.certificate_issuer))}\n"
+        f"Blocked Response evidence: {escape(blocked_details)}\n"
+        f"Skipped Policy ID reason: {escape(skipped_reason)}"
+        "</pre>"
+    )
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
@@ -45,9 +78,7 @@ def pytest_runtest_makereport(item, call):
     evidence = getattr(item, "_frt_evidence", None)
     if evidence is not None:
         report.extras = list(getattr(report, "extras", [])) + [
-            extras.html(
-                f"<pre>Evidence: {escape(evidence.format_text())}</pre>"
-            )
+            extras.html(_evidence_report_html(evidence))
         ]
 
 
