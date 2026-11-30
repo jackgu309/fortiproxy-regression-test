@@ -4,7 +4,7 @@
 
 **Blocked by:** 02: Authenticated Proxy Port support
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 - [ ] The SharePoint bypass target is checked on both User Proxy ports for all four nodes.
 - [ ] A case passes only when no Inspection CA appears in the served certificate chain.
