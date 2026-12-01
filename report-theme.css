@@ -1,3 +1,5 @@
+      @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+
       /* ============================================================
          REPORT THEME — 工业仪表盘风格
          目标：把 pytest-html 的默认灰底表格变成可长时间盯读的控制台。
@@ -170,8 +172,8 @@
         text-transform: uppercase;
         color: var(--accent-soft);
       }
-      #frt-requirement-coverage { width: 100%; border-collapse: collapse; font-size: 13px; }
-      #frt-requirement-coverage th {
+      #frt-requirement-coverage, #frt-field-guide { width: 100%; border-collapse: collapse; font-size: 13px; }
+      #frt-requirement-coverage th, #frt-field-guide th {
         padding: 10px 12px;
         text-align: left;
         font-family: var(--font-mono);
@@ -183,10 +185,10 @@
         color: var(--muted);
         border-bottom: 1px solid var(--border-strong);
       }
-      #frt-requirement-coverage td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-      #frt-requirement-coverage tbody tr { transition: background var(--dur-fast) ease; }
-      #frt-requirement-coverage tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
-      #frt-requirement-coverage tbody tr:last-child td { border-bottom: 0; }
+      #frt-requirement-coverage td, #frt-field-guide td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+      #frt-requirement-coverage tbody tr, #frt-field-guide tbody tr { transition: background var(--dur-fast) ease; }
+      #frt-requirement-coverage tbody tr:hover, #frt-field-guide tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+      #frt-requirement-coverage tbody tr:last-child td, #frt-field-guide tbody tr:last-child td { border-bottom: 0; }
       #frt-requirement-coverage td:first-child { color: var(--text); font-weight: 500; }
       #frt-requirement-coverage td:last-child {
         font-family: var(--font-mono);
@@ -195,23 +197,6 @@
         color: var(--accent-soft);
       }
 
-      #frt-field-guide { width: 100%; border-collapse: collapse; font-size: 13px; }
-      #frt-field-guide th {
-        padding: 10px 12px;
-        text-align: left;
-        font-family: var(--font-mono);
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        white-space: nowrap;
-        color: var(--muted);
-        border-bottom: 1px solid var(--border-strong);
-      }
-      #frt-field-guide td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-      #frt-field-guide tbody tr { transition: background var(--dur-fast) ease; }
-      #frt-field-guide tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
-      #frt-field-guide tbody tr:last-child td { border-bottom: 0; }
       #frt-field-guide td:first-child {
         font-family: var(--font-mono);
         font-size: 12px;

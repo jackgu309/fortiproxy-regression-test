@@ -82,38 +82,37 @@ def pytest_runtest_makereport(item, call):
         ]
 
 
-def pytest_html_results_summary(prefix, summary, postfix, session):
-    """Show the requirement mapping and evidence guide in the HTML report."""
-    rows = "".join(
-        "<tr>"
-        f"<td>{escape(requirement)}</td>"
-        f"<td>{escape(case)}</td>"
-        f"<td>{escape(coverage)}</td>"
-        "</tr>"
-        for requirement, case, coverage in suite.REQUIREMENT_COVERAGE_ROWS
+def _append_summary_table(prefix, title, table_id, headers, rows):
+    """Append one HTML table to the report summary prefix."""
+    rendered_rows = "".join(
+        "<tr>" + "".join(f"<td>{escape(value)}</td>" for value in row) + "</tr>"
+        for row in rows
     )
+    rendered_headers = "".join(f"<th>{escape(header)}</th>" for header in headers)
     prefix.append(
-        "<h2>Requirement coverage</h2>"
-        '<table id="frt-requirement-coverage">'
-        "<thead><tr><th>Original requirement</th><th>Implemented case</th>"
-        "<th>Coverage</th></tr></thead>"
-        f"<tbody>{rows}</tbody>"
+        f"<h2>{escape(title)}</h2>"
+        f'<table id="{escape(table_id)}">'
+        f"<thead><tr>{rendered_headers}</tr></thead>"
+        f"<tbody>{rendered_rows}</tbody>"
         "</table>"
     )
 
-    field_rows = "".join(
-        "<tr>"
-        f"<td>{escape(field)}</td>"
-        f"<td>{escape(explanation)}</td>"
-        "</tr>"
-        for field, explanation in suite.EVIDENCE_FIELD_GUIDE_ROWS
+
+def pytest_html_results_summary(prefix, summary, postfix, session):
+    """Show the requirement mapping and evidence guide in the HTML report."""
+    _append_summary_table(
+        prefix,
+        "Requirement coverage",
+        "frt-requirement-coverage",
+        ("Original requirement", "Implemented case", "Coverage"),
+        suite.REQUIREMENT_COVERAGE_ROWS,
     )
-    prefix.append(
-        "<h2>Evidence field guide</h2>"
-        '<table id="frt-field-guide">'
-        "<thead><tr><th>Field</th><th>Meaning</th></tr></thead>"
-        f"<tbody>{field_rows}</tbody>"
-        "</table>"
+    _append_summary_table(
+        prefix,
+        "Evidence field guide",
+        "frt-field-guide",
+        ("Field", "Meaning"),
+        suite.EVIDENCE_FIELD_GUIDE_ROWS,
     )
 
 
