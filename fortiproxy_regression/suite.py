@@ -40,6 +40,72 @@ SCENARIO_CASE_IDS = {
     SCENARIO_BANNED_FILE_APP: (settings.CASE_12_BANNED_FILE_BLOCK_APP,),
 }
 
+# Report-only view of the original requirement as supplied by the user.
+# This keeps the 12-row table verbatim rather than collapsing it into the
+# 13 canonical scenarios used by the executor.
+REQUIREMENT_COVERAGE_ROWS = (
+    (
+        "User Proxy SSL interception（9999/9090）",
+        "case-01-ssl-interception-non-auth (9090) + case-02-ssl-interception-auth (9999)",
+        "4 nodes × 2 ports",
+    ),
+    (
+        "App Proxy SSL interception（8888/8080/7777）",
+        "case-ssl-interception-app",
+        "4 nodes × 3 ports",
+    ),
+    (
+        "User Proxy bypass",
+        "case-04-ssl-interception-bypass",
+        "4 nodes × 2 ports",
+    ),
+    (
+        "Good category",
+        "case-04-category-filtering-good",
+        "8 endpoints",
+    ),
+    (
+        "Bad category",
+        "case-05-category-filtering-bad",
+        "8 endpoints",
+    ),
+    (
+        "Allowlist user / app",
+        "case-06-customized-allowlist-user / case-06-customized-allowlist-app",
+        "8 + 12 endpoints",
+    ),
+    (
+        "Blocklist user",
+        "case-07-customized-blocklist-user",
+        "8 endpoints",
+    ),
+    (
+        "Blocklist app",
+        "case-08-customized-blocklist-app",
+        "12 endpoints",
+    ),
+    (
+        "Banned exe block user",
+        "case-09-banned-file-block",
+        "8 endpoints",
+    ),
+    (
+        "MSI exception",
+        "case-10-banned-file-exception",
+        "8 endpoints",
+    ),
+    (
+        "PDF download",
+        "case-11-not-banned-file",
+        "8 endpoints",
+    ),
+    (
+        "Banned file block app",
+        "case-12-banned-file-block-app",
+        "12 endpoints",
+    ),
+)
+
 OFFLINE_BYPASS_ISSUER = "DigiCert Basic OV G2 TLS CN RSA4096 SHA256 2022 CA1"
 OFFLINE_PDF_PATH = "/downloads/fortiproxy-7.6.6.pdf"
 OFFLINE_MSI_FILENAME = "PasswareKitAgent_64bit_Setup.msi"

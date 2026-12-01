@@ -5,7 +5,7 @@ from html import escape
 import pytest
 from pytest_html import extras
 
-from fortiproxy_regression import settings
+from fortiproxy_regression import settings, suite
 from fortiproxy_regression.checks import check_policyid_case, is_blocked_response
 
 EVIDENCE_BY_NODEID = {}
@@ -80,6 +80,26 @@ def pytest_runtest_makereport(item, call):
         report.extras = list(getattr(report, "extras", [])) + [
             extras.html(_evidence_report_html(evidence))
         ]
+
+
+def pytest_html_results_summary(prefix, summary, postfix, session):
+    """Show the original requirement-to-case mapping in the HTML report."""
+    rows = "".join(
+        "<tr>"
+        f"<td>{escape(requirement)}</td>"
+        f"<td>{escape(case)}</td>"
+        f"<td>{escape(coverage)}</td>"
+        "</tr>"
+        for requirement, case, coverage in suite.REQUIREMENT_COVERAGE_ROWS
+    )
+    prefix.append(
+        "<h2>Requirement coverage</h2>"
+        '<table id="frt-requirement-coverage">'
+        "<thead><tr><th>Original requirement</th><th>Implemented case</th>"
+        "<th>Coverage</th></tr></thead>"
+        f"<tbody>{rows}</tbody>"
+        "</table>"
+    )
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
