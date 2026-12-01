@@ -1,6 +1,7 @@
 """Report contract: the HTML report shows the requirement-to-case mapping."""
 
 import conftest
+from fortiproxy_regression import suite
 
 EXPECTED_ROWS = (
     (
@@ -70,6 +71,8 @@ def test_report_summary_contains_requirement_coverage_mapping():
     prefix, summary, postfix = [], [], []
 
     conftest.pytest_html_results_summary(prefix, summary, postfix, None)
+
+    assert len(suite.REQUIREMENT_COVERAGE_ROWS) == len(EXPECTED_ROWS)
 
     rendered = "".join(prefix + summary + postfix)
     for requirement, case, coverage in EXPECTED_ROWS:
