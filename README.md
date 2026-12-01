@@ -15,7 +15,7 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pytest
 ```
 
-默认配置相当于 `-m "not live"`，并生成自包含 HTML 报告 `report.html`。激活 venv 后也可直接 `python -m pytest`。报告包含每个 case 的结果、观察到的证书 issuer、Blocked Response 证据和跳过的 Policy ID 原因。可用 `-k <case-id>` 只跑单个 case。
+默认配置相当于 `-m "not live"`，并生成自包含 HTML 报告 `report.html`。激活 venv 后也可直接 `python -m pytest`。报告包含每个 case 的结果、观察到的证书 issuer、Blocked Response 证据和跳过的 Policy ID 原因；顶部还包含「需求覆盖映射」和「字段含义」两张表。离线与 live 报告都使用 `report-theme.css` 美化主题。可用 `-k <case-id>` 只跑单个 case。
 
 ## 内网 Windows 主机运行（live）
 
@@ -28,7 +28,7 @@ set FORTIPROXY_PROXY_USERNAME=<user>
 set FORTIPROXY_PROXY_PASSWORD=<password>
 set FRT_SPLUNK_ENABLED=1
 set FRT_RUN_ID=<unique-run-id>
-.venv\Scripts\python.exe -m pytest -m live
+.venv\Scripts\python.exe -m pytest -o addopts="" -m live --html=report-live.html --self-contained-html --css=report-theme.css
 ```
 
 - 凭据也可以通过 Windows 凭据管理器提供（`FORTIPROXY_CREDENTIAL_TARGET`）；仓库不保存密码。Negotiate/Kerberos 会按 `407 Proxy-Authenticate: Negotiate <token>` 多步生成后续 token，仍可在代理要求 Basic 时回退。

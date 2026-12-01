@@ -35,4 +35,4 @@ if (-not $env:FORTIPROXY_PROXY_PASSWORD -or $env:FORTIPROXY_PROXY_PASSWORD -eq "
     }
 }
 
-& .\.venv\Scripts\python.exe -m pytest -o addopts="" -m live --html=report-live.html --self-contained-html
+& .\.venv\Scripts\python.exe -m pytest -o addopts="" -m live --html=report-live.html --self-contained-html --css=report-theme.css

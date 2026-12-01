@@ -83,7 +83,7 @@ def pytest_runtest_makereport(item, call):
 
 
 def pytest_html_results_summary(prefix, summary, postfix, session):
-    """Show the original requirement-to-case mapping in the HTML report."""
+    """Show the requirement mapping and evidence guide in the HTML report."""
     rows = "".join(
         "<tr>"
         f"<td>{escape(requirement)}</td>"
@@ -98,6 +98,21 @@ def pytest_html_results_summary(prefix, summary, postfix, session):
         "<thead><tr><th>Original requirement</th><th>Implemented case</th>"
         "<th>Coverage</th></tr></thead>"
         f"<tbody>{rows}</tbody>"
+        "</table>"
+    )
+
+    field_rows = "".join(
+        "<tr>"
+        f"<td>{escape(field)}</td>"
+        f"<td>{escape(explanation)}</td>"
+        "</tr>"
+        for field, explanation in suite.EVIDENCE_FIELD_GUIDE_ROWS
+    )
+    prefix.append(
+        "<h2>Evidence field guide</h2>"
+        '<table id="frt-field-guide">'
+        "<thead><tr><th>Field</th><th>Meaning</th></tr></thead>"
+        f"<tbody>{field_rows}</tbody>"
         "</table>"
     )
 
